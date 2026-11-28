@@ -15,6 +15,12 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../domain/hymn.dart';
 
+/// Caché estática en memoria para páginas de partituras ya rasterizadas.
+/// Permite abrir la vista en pantalla completa en 0 ms sin re-descargar ni re-procesar.
+class SheetMusicCache {
+  static final Map<String, List<Uint8List>> pages = {};
+}
+
 /// Modelo de datos que representa una partitura asociada a un instrumento específico.
 class SheetMusicItem {
   final String url;
@@ -232,6 +238,21 @@ class _SheetMusicViewerState extends ConsumerState<SheetMusicViewer> {
     final cleanTitle = hymnTitle.trim().replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ');
     final cleanInst = instrument.trim().replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ');
     return '$cleanTitle - $cleanInst';
+  }
+
+  void _openFullScreen(List<SheetMusicItem> items, int initialIndex) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => FullScreenSheetMusicViewer(
+          hymn: widget.hymn,
+          items: items,
+          initialIndex: initialIndex,
+          onPrint: (idx) => _showPrintDialog(items, idx),
+          onShare: (idx) => _showShareDialog(items, idx),
+          isDark: Theme.of(context).brightness == Brightness.dark,
+        ),
+      ),
+    );
   }
 
   // ── Subida Universal (Web, Mac, Android, iOS) ──────────────────────────
@@ -1365,23 +1386,72 @@ class _SheetMusicViewerState extends ConsumerState<SheetMusicViewer> {
                                       fileName: currentItem.rawFileName,
                                       hymnTitle: widget.hymn.title,
                                       instrument: currentItem.instrument,
-                                      onOpenFullscreen: () => _showPrintDialog(items, _selectedDocIndex),
+                                      onOpenFullscreen: () => _openFullScreen(items, _selectedDocIndex),
+                                      onPrint: () => _showPrintDialog(items, _selectedDocIndex),
                                       onShare: () => _showShareDialog(items, _selectedDocIndex),
                                       isDark: isDark,
                                     )
-                                  : InteractiveViewer(
-                                      minScale: 0.5,
-                                      maxScale: 4.0,
-                                      child: Image.network(
-                                        url,
-                                        fit: BoxFit.contain,
+                                  : GestureDetector(
+                                      onTap: () => _openFullScreen(items, _selectedDocIndex),
+                                      child: InteractiveViewer(
+                                        minScale: 0.5,
+                                        maxScale: 4.0,
+                                        child: Image.network(
+                                          url,
+                                          fit: BoxFit.contain,
+                                        ),
                                       ),
                                     ),
                             ),
+                            // Botón flotante para acceder a Pantalla Completa
+                            Positioned(
+                              top: 12,
+                              right: isAdmin ? 56 : 12,
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () => _openFullScreen(items, _selectedDocIndex),
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.78),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: Colors.white.withValues(alpha: 0.28),
+                                        width: 1,
+                                      ),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Colors.black45,
+                                          blurRadius: 8,
+                                          offset: Offset(0, 2),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.fullscreen_rounded, color: Colors.white, size: 18),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'Pantalla completa',
+                                          style: GoogleFonts.outfit(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                             if (isAdmin)
                               Positioned(
-                                top: 16,
-                                right: 16,
+                                top: 12,
+                                right: 12,
                                 child: IconButton(
                                   icon: const Icon(Icons.delete_forever, color: Colors.red),
                                   tooltip: 'Eliminar partitura de ${currentItem.instrument}',
@@ -1435,6 +1505,7 @@ class PdfSheetMusicPreview extends StatefulWidget {
   final String hymnTitle;
   final String instrument;
   final VoidCallback onOpenFullscreen;
+  final VoidCallback onPrint;
   final VoidCallback onShare;
   final bool isDark;
 
@@ -1445,6 +1516,7 @@ class PdfSheetMusicPreview extends StatefulWidget {
     required this.hymnTitle,
     required this.instrument,
     required this.onOpenFullscreen,
+    required this.onPrint,
     required this.onShare,
     required this.isDark,
   });
@@ -1479,19 +1551,33 @@ class _PdfSheetMusicPreviewState extends State<PdfSheetMusicPreview> {
   }
 
   Future<void> _renderPdfPages() async {
+    // Si ya está rasterizado en caché, reutilizar al instante sin demora de red
+    if (SheetMusicCache.pages.containsKey(widget.url)) {
+      if (mounted) {
+        setState(() {
+          _pages = SheetMusicCache.pages[widget.url]!;
+          _isLoading = false;
+          _hasError = false;
+        });
+      }
+      return;
+    }
+
     try {
       final response = await http.get(Uri.parse(widget.url)).timeout(const Duration(seconds: 25));
       if (response.statusCode == 200) {
         final pdfBytes = response.bodyBytes;
         final List<Uint8List> pages = [];
-        await for (final page in Printing.raster(pdfBytes, dpi: 150)) {
+        await for (final page in Printing.raster(pdfBytes, dpi: 160)) {
           final pngBytes = await page.toPng();
           pages.add(pngBytes);
         }
+        SheetMusicCache.pages[widget.url] = pages;
         if (mounted) {
           setState(() {
             _pages = pages;
             _isLoading = false;
+            _hasError = false;
           });
         }
       } else {
@@ -1533,7 +1619,7 @@ class _PdfSheetMusicPreviewState extends State<PdfSheetMusicPreview> {
           const Icon(Icons.picture_as_pdf_rounded, size: 80, color: Colors.redAccent),
           const SizedBox(height: 16),
           ElevatedButton.icon(
-            onPressed: widget.onOpenFullscreen,
+            onPressed: widget.onPrint,
             icon: const Icon(Icons.print_rounded, color: Colors.white),
             label: Text(
               'Imprimir ${widget.instrument}',
@@ -1573,28 +1659,31 @@ class _PdfSheetMusicPreviewState extends State<PdfSheetMusicPreview> {
           itemCount: _pages.length,
           onPageChanged: (idx) => setState(() => _currentPage = idx),
           itemBuilder: (context, pIdx) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-              child: InteractiveViewer(
-                minScale: 0.8,
-                maxScale: 4.5,
-                child: Center(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black38,
-                          blurRadius: 14,
-                          offset: Offset(0, 5),
-                        ),
-                      ],
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Image.memory(
-                      _pages[pIdx],
-                      fit: BoxFit.contain,
+            return GestureDetector(
+              onTap: widget.onOpenFullscreen,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 90),
+                child: InteractiveViewer(
+                  minScale: 0.8,
+                  maxScale: 4.5,
+                  child: Center(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black38,
+                            blurRadius: 14,
+                            offset: Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Image.memory(
+                        _pages[pIdx],
+                        fit: BoxFit.contain,
+                      ),
                     ),
                   ),
                 ),
@@ -1603,21 +1692,21 @@ class _PdfSheetMusicPreviewState extends State<PdfSheetMusicPreview> {
           },
         ),
         Positioned(
-          bottom: 16,
-          left: 16,
-          right: 16,
+          bottom: 14,
+          left: 12,
+          right: 12,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final isCompact = constraints.maxWidth < 480;
+              final isCompact = constraints.maxWidth < 460;
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_pages.length > 1) ...[
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4.5),
                       margin: const EdgeInsets.only(bottom: 8),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.78),
+                        color: Colors.black.withValues(alpha: 0.82),
                         borderRadius: BorderRadius.circular(16),
                         boxShadow: const [
                           BoxShadow(
@@ -1645,23 +1734,22 @@ class _PdfSheetMusicPreviewState extends State<PdfSheetMusicPreview> {
                           Expanded(
                             child: ElevatedButton.icon(
                               onPressed: widget.onOpenFullscreen,
-                              icon: const Icon(Icons.print_rounded, size: 20),
+                              icon: const Icon(Icons.fullscreen_rounded, size: 20),
                               label: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
-                                  isCompact ? 'Imprimir' : 'Imprimir Partitura',
+                                  isCompact ? 'Pantalla Completa' : 'Ver Pantalla Completa',
                                   style: GoogleFonts.outfit(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 13,
                                   ),
-                                  maxLines: 1,
                                 ),
                               ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.redAccent,
                                 foregroundColor: Colors.white,
                                 padding: EdgeInsets.symmetric(
-                                  horizontal: isCompact ? 8 : 16,
+                                  horizontal: isCompact ? 10 : 16,
                                   vertical: 12,
                                 ),
                                 shape: RoundedRectangleBorder(
@@ -1672,34 +1760,26 @@ class _PdfSheetMusicPreviewState extends State<PdfSheetMusicPreview> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: widget.onShare,
-                              icon: const Icon(Icons.share_rounded, size: 18),
-                              label: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  isCompact ? 'Compartir' : 'Compartir Partituras',
-                                  style: GoogleFonts.outfit(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                  ),
-                                  maxLines: 1,
-                                ),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                backgroundColor: widget.isDark ? Colors.black54 : Colors.white70,
-                                foregroundColor: Colors.redAccent,
-                                side: const BorderSide(color: Colors.redAccent, width: 1.2),
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: isCompact ? 8 : 14,
-                                  vertical: 12,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                              ),
+                          IconButton.filledTonal(
+                            onPressed: widget.onPrint,
+                            icon: const Icon(Icons.print_rounded, size: 20),
+                            style: IconButton.styleFrom(
+                              backgroundColor: widget.isDark ? Colors.white24 : Colors.black12,
+                              foregroundColor: widget.isDark ? Colors.white : Colors.black87,
+                              padding: const EdgeInsets.all(12),
                             ),
+                            tooltip: 'Imprimir ${widget.instrument}',
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton.filledTonal(
+                            onPressed: widget.onShare,
+                            icon: const Icon(Icons.share_rounded, size: 19),
+                            style: IconButton.styleFrom(
+                              backgroundColor: widget.isDark ? Colors.white24 : Colors.black12,
+                              foregroundColor: widget.isDark ? Colors.white : Colors.black87,
+                              padding: const EdgeInsets.all(12),
+                            ),
+                            tooltip: 'Compartir ${widget.instrument}',
                           ),
                         ],
                       ),
@@ -1711,6 +1791,527 @@ class _PdfSheetMusicPreviewState extends State<PdfSheetMusicPreview> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Visor inmersivo a pantalla completa para partituras oficiales (Modo Atril).
+/// Diseñado para músicos en ensayo o culto:
+/// - Ocupa el 100% de la pantalla sin distracciones.
+/// - Zoom táctil con dos dedos (pinch-to-zoom) y desplazamiento con un dedo (InteractiveViewer).
+/// - Navegación fluida entre páginas con gestos o chevrons táctiles.
+/// - Selector de instrumentos integrado para alternar de instrumento sin salir.
+/// - Un toque en la partitura oculta o muestra los controles (HUD).
+/// - Botones directos para imprimir y compartir.
+class FullScreenSheetMusicViewer extends StatefulWidget {
+  final Hymn hymn;
+  final List<SheetMusicItem> items;
+  final int initialIndex;
+  final void Function(int index) onPrint;
+  final void Function(int index) onShare;
+  final bool isDark;
+
+  const FullScreenSheetMusicViewer({
+    super.key,
+    required this.hymn,
+    required this.items,
+    required this.initialIndex,
+    required this.onPrint,
+    required this.onShare,
+    this.isDark = true,
+  });
+
+  @override
+  State<FullScreenSheetMusicViewer> createState() => _FullScreenSheetMusicViewerState();
+}
+
+class _FullScreenSheetMusicViewerState extends State<FullScreenSheetMusicViewer> {
+  late int _selectedDocIndex;
+  int _currentPage = 0;
+  bool _showHud = true;
+  late final PageController _pageController;
+
+  List<Uint8List> _pages = [];
+  bool _isLoading = true;
+  bool _hasError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDocIndex = widget.initialIndex.clamp(0, widget.items.isEmpty ? 0 : widget.items.length - 1);
+    _pageController = PageController();
+    _loadCurrentDoc();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCurrentDoc() async {
+    if (widget.items.isEmpty) return;
+    final item = widget.items[_selectedDocIndex];
+    final url = item.url;
+    final isPdf = url.toLowerCase().contains('.pdf');
+
+    if (!isPdf) {
+      if (mounted) {
+        setState(() {
+          _pages = [];
+          _isLoading = false;
+          _hasError = false;
+          _currentPage = 0;
+        });
+      }
+      return;
+    }
+
+    if (SheetMusicCache.pages.containsKey(url)) {
+      if (mounted) {
+        setState(() {
+          _pages = SheetMusicCache.pages[url]!;
+          _isLoading = false;
+          _hasError = false;
+          _currentPage = 0;
+        });
+      }
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _hasError = false;
+        _pages = [];
+        _currentPage = 0;
+      });
+    }
+
+    try {
+      final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 25));
+      if (response.statusCode == 200) {
+        final pdfBytes = response.bodyBytes;
+        final List<Uint8List> pages = [];
+        await for (final page in Printing.raster(pdfBytes, dpi: 180)) {
+          final pngBytes = await page.toPng();
+          pages.add(pngBytes);
+        }
+        SheetMusicCache.pages[url] = pages;
+        if (mounted) {
+          setState(() {
+            _pages = pages;
+            _isLoading = false;
+            _hasError = false;
+          });
+        }
+      } else {
+        if (mounted) setState(() { _isLoading = false; _hasError = true; });
+      }
+    } catch (e) {
+      debugPrint('Error cargando partitura a pantalla completa: $e');
+      if (mounted) setState(() { _isLoading = false; _hasError = true; });
+    }
+  }
+
+  void _onSelectInstrument(int index) {
+    if (index == _selectedDocIndex) return;
+    setState(() {
+      _selectedDocIndex = index;
+    });
+    _loadCurrentDoc();
+  }
+
+  void _prevPage() {
+    if (_currentPage > 0) {
+      _pageController.previousPage(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  void _nextPage() {
+    if (_currentPage < _pages.length - 1) {
+      _pageController.nextPage(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.items.isEmpty) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
+        body: const Center(
+          child: Text('No hay partituras disponibles', style: TextStyle(color: Colors.white)),
+        ),
+      );
+    }
+
+    final currentItem = widget.items[_selectedDocIndex];
+    final isPdf = currentItem.url.toLowerCase().contains('.pdf');
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0F172A),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // ── Contenido de la Partitura ──────────────────────────────────────────
+          if (_isLoading)
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(color: Colors.redAccent),
+                  const SizedBox(height: 18),
+                  Text(
+                    'Cargando partitura (${currentItem.instrument})...',
+                    style: GoogleFonts.outfit(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Preparando modo pantalla completa de alta resolución',
+                    style: GoogleFonts.nunito(color: Colors.white60, fontSize: 13),
+                  ),
+                ],
+              ),
+            )
+          else if (_hasError || (isPdf && _pages.isEmpty))
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline_rounded, size: 70, color: Colors.redAccent),
+                  const SizedBox(height: 16),
+                  Text(
+                    'No se pudo cargar la vista previa',
+                    style: GoogleFonts.outfit(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () => widget.onPrint(_selectedDocIndex),
+                    icon: const Icon(Icons.print_rounded),
+                    label: Text('Imprimir ${currentItem.instrument}'),
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+                  ),
+                ],
+              ),
+            )
+          else if (isPdf)
+            PageView.builder(
+              controller: _pageController,
+              itemCount: _pages.length,
+              onPageChanged: (idx) => setState(() => _currentPage = idx),
+              itemBuilder: (context, pIdx) {
+                return GestureDetector(
+                  onTap: () => setState(() => _showHud = !_showHud),
+                  behavior: HitTestBehavior.opaque,
+                  child: InteractiveViewer(
+                    minScale: 1.0,
+                    maxScale: 5.0,
+                    child: Center(
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black54,
+                              blurRadius: 18,
+                              offset: Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.memory(
+                          _pages[pIdx],
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            )
+          else
+            GestureDetector(
+              onTap: () => setState(() => _showHud = !_showHud),
+              behavior: HitTestBehavior.opaque,
+              child: InteractiveViewer(
+                minScale: 1.0,
+                maxScale: 5.0,
+                child: Center(
+                  child: Image.network(
+                    currentItem.url,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+            ),
+
+          // ── Flechas de Navegación Lateral (Chevrons) ─────────────────────────
+          if (_pages.length > 1) ...[
+            if (_currentPage > 0)
+              Positioned(
+                left: 12,
+                top: MediaQuery.of(context).size.height * 0.46,
+                child: AnimatedOpacity(
+                  opacity: _showHud ? 1.0 : 0.35,
+                  duration: const Duration(milliseconds: 200),
+                  child: IconButton.filledTonal(
+                    icon: const Icon(Icons.chevron_left_rounded, size: 36, color: Colors.white),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black54,
+                      padding: const EdgeInsets.all(8),
+                    ),
+                    tooltip: 'Página anterior',
+                    onPressed: _prevPage,
+                  ),
+                ),
+              ),
+            if (_currentPage < _pages.length - 1)
+              Positioned(
+                right: 12,
+                top: MediaQuery.of(context).size.height * 0.46,
+                child: AnimatedOpacity(
+                  opacity: _showHud ? 1.0 : 0.35,
+                  duration: const Duration(milliseconds: 200),
+                  child: IconButton.filledTonal(
+                    icon: const Icon(Icons.chevron_right_rounded, size: 36, color: Colors.white),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black54,
+                      padding: const EdgeInsets.all(8),
+                    ),
+                    tooltip: 'Página siguiente',
+                    onPressed: _nextPage,
+                  ),
+                ),
+              ),
+          ],
+
+          // ── Barra Superior HUD (Animada) ──────────────────────────────────────
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeInOutCubic,
+            top: _showHud ? 0 : -200,
+            left: 0,
+            right: 0,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 8, 16, 14),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.92),
+                    Colors.black.withValues(alpha: 0.75),
+                    Colors.black.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      IconButton.filledTonal(
+                        icon: const Icon(Icons.close_rounded, color: Colors.white, size: 22),
+                        style: IconButton.styleFrom(backgroundColor: Colors.white24),
+                        tooltip: 'Salir de pantalla completa',
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              widget.hymn.title,
+                              style: GoogleFonts.outfit(
+                                color: Colors.white,
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '${currentItem.instrument}${_pages.length > 1 ? ' • Pág. ${_currentPage + 1} de ${_pages.length}' : ''}',
+                              style: GoogleFonts.nunito(
+                                color: Colors.white70,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filledTonal(
+                        icon: const Icon(Icons.print_rounded, color: Colors.white, size: 20),
+                        style: IconButton.styleFrom(backgroundColor: Colors.white24),
+                        tooltip: 'Imprimir ${currentItem.instrument}',
+                        onPressed: () => widget.onPrint(_selectedDocIndex),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.filledTonal(
+                        icon: const Icon(Icons.share_rounded, color: Colors.white, size: 20),
+                        style: IconButton.styleFrom(backgroundColor: Colors.white24),
+                        tooltip: 'Compartir ${currentItem.instrument}',
+                        onPressed: () => widget.onShare(_selectedDocIndex),
+                      ),
+                    ],
+                  ),
+                  if (widget.items.length > 1) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 38,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: widget.items.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, idx) {
+                          final item = widget.items[idx];
+                          final isSelected = idx == _selectedDocIndex;
+                          return ChoiceChip(
+                            avatar: Icon(
+                              item.icon,
+                              size: 16,
+                              color: isSelected ? Colors.white : Colors.white70,
+                            ),
+                            label: Text(
+                              item.instrument,
+                              style: GoogleFonts.outfit(
+                                fontSize: 12.5,
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                color: Colors.white,
+                              ),
+                            ),
+                            selected: isSelected,
+                            selectedColor: Colors.redAccent,
+                            backgroundColor: Colors.white12,
+                            showCheckmark: false,
+                            side: BorderSide(
+                              color: isSelected ? Colors.redAccent : Colors.white24,
+                              width: 1,
+                            ),
+                            onSelected: (_) => _onSelectInstrument(idx),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          // ── Barra Inferior HUD (Animada) ──────────────────────────────────────
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeInOutCubic,
+            bottom: _showHud ? 0 : -140,
+            left: 0,
+            right: 0,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, MediaQuery.of(context).padding.bottom + 12),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.94),
+                    Colors.black.withValues(alpha: 0.78),
+                    Colors.black.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 500),
+                      child: Row(
+                        children: [
+                          if (_pages.length > 1) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: Colors.white24,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Text(
+                                'Pág. ${_currentPage + 1} de ${_pages.length}',
+                                style: GoogleFonts.outfit(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              icon: const Icon(Icons.print_rounded, size: 18),
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('Imprimir ${currentItem.instrument}'),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.redAccent,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                elevation: 4,
+                              ),
+                              onPressed: () => widget.onPrint(_selectedDocIndex),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.share_rounded, size: 18),
+                              label: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('Compartir'),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                side: const BorderSide(color: Colors.white38),
+                                backgroundColor: Colors.white12,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                              ),
+                              onPressed: () => widget.onShare(_selectedDocIndex),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Toca la partitura para ocultar controles (Modo Inmersivo)',
+                    style: GoogleFonts.nunito(
+                      color: Colors.white54,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
