@@ -2859,15 +2859,17 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
               hymn.title,
               textAlign: TextAlign.center,
               style: GoogleFonts.outfit(
-                fontSize: fontSize * 1.25,
+                fontSize: _viewMode == 'partitura'
+                    ? (fontSize * 1.05).clamp(16.0, 20.0)
+                    : fontSize * 1.25,
                 fontWeight: FontWeight.bold,
                 color: isDark ? Colors.white : theme.colorScheme.primary,
-                height: 1.25,
+                height: 1.2,
               ),
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        SizedBox(height: _viewMode == 'partitura' ? 8 : 14),
         
         if (hymn.audioUrl.isNotEmpty && (hymn.audioUrl.contains('youtube.com') || hymn.audioUrl.contains('youtu.be')))
           Builder(
@@ -2879,6 +2881,106 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
               final isThisYoutubeActive = _youtubeController != null &&
                   _activeYoutubeKey == _youtubeKeyFor(hymn, videoId) &&
                   pageIndex == _currentIndex;
+
+              // En modo partitura oficial: colapsar reproductor para dar prioridad total al atril de partituras
+              if (_viewMode == 'partitura') {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isThisYoutubeActive) ...[
+                      // Mantiene el reproductor de YouTube activo en segundo plano sin ocupar espacio visual en el atril
+                      SizedBox(
+                        width: 1,
+                        height: 1,
+                        child: Offstage(
+                          offstage: true,
+                          child: YoutubePlayer(
+                            key: ValueKey('yt_${hymn.collection}_${hymn.id}_$videoId'),
+                            controller: _youtubeController!,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6.5),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: isDark ? 0.20 : 0.10),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: Colors.redAccent.withValues(alpha: 0.38),
+                            width: 1,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.music_note_rounded, color: Colors.redAccent, size: 16),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Reproduciendo audio (YouTube)',
+                              style: GoogleFonts.outfit(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? const Color(0xFFFCA5A5) : Colors.redAccent,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            InkWell(
+                              onTap: () {
+                                _disposeYoutubePlayer();
+                              },
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                padding: const EdgeInsets.all(3.5),
+                                decoration: const BoxDecoration(
+                                  color: Colors.redAccent,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.stop_rounded, color: Colors.white, size: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: InkWell(
+                          onTap: () => _activateYoutubePlayer(hymn, videoId),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent.withValues(alpha: isDark ? 0.15 : 0.08),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.redAccent.withValues(alpha: 0.3),
+                                width: 0.9,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.play_circle_fill_rounded, color: Colors.redAccent, size: 15),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Escuchar versión oficial (YouTube)',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? const Color(0xFFFCA5A5) : Colors.redAccent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              }
+
               return Container(
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
@@ -2959,7 +3061,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
         // Fila de Metadatos (Tono Musical)
         if (displayedTone.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(bottom: 16),
+            padding: EdgeInsets.only(bottom: _viewMode == 'partitura' ? 8 : 16),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5.5),
               decoration: BoxDecoration(
@@ -3083,20 +3185,20 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
               )
             : Padding(
                 padding: EdgeInsets.fromLTRB(
-                  20.0, 
-                  16.0, 
-                  20.0, 
+                  12.0, 
+                  10.0, 
+                  12.0, 
                   MediaQuery.of(context).padding.bottom
                 ),
                 child: Center(
                   child: Container(
-                    constraints: const BoxConstraints(maxWidth: 700),
+                    constraints: const BoxConstraints(maxWidth: 800),
                     child: Column(
                       children: [
                         if (kIsWeb)
                           _buildWebDownloadAppBanner(context, hymn, isDark, theme),
                         header,
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 8),
                         Expanded(
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(16),
@@ -3109,9 +3211,13 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 250),
                           curve: Curves.easeOutCubic,
-                          height: _showControlPanel ? 140.0 : 0.0,
+                          height: _showControlPanel
+                              ? 140.0
+                              : (ref.watch(globalAudioProvider.select((s) => s.isVisible && s.hymn != null))
+                                  ? (MediaQuery.of(context).size.width >= 600 ? 75.0 : 85.0)
+                                  : (MediaQuery.of(context).size.width >= 600 ? 10.0 : 16.0)),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 8),
                       ],
                     ),
                   ),
