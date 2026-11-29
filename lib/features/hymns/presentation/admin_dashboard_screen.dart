@@ -1267,71 +1267,106 @@ class _FreePlanSparkBanner extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: isDark
-              ? [const Color(0xFF064E3B).withValues(alpha: 0.65), const Color(0xFF022C22).withValues(alpha: 0.75)]
-              : [const Color(0xFFECFDF5), const Color(0xFFD1FAE5)],
+              ? [const Color(0xFF1E293B), const Color(0xFF0F172A)]
+              : [const Color(0xFFF0FDF4), const Color(0xFFDCFCE7)],
         ),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4), width: 1.2),
+        border: Border.all(
+          color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.4 : 0.5),
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF10B981).withValues(alpha: 0.1),
-            blurRadius: 10,
+            color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.12 : 0.08),
+            blurRadius: 12,
             offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFF10B981).withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.verified_user_rounded, color: Color(0xFF10B981), size: 24),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.18),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.credit_card_rounded, color: Color(0xFF10B981), size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Plan Spark Activo (100% Gratuito)',
-                        style: GoogleFonts.outfit(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF065F46),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Plan Blaze • Capa Gratuita Activa',
+                            style: GoogleFonts.outfit(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF065F46),
+                            ),
+                          ),
                         ),
-                      ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            r'$0.00 / mes actual',
+                            style: GoogleFonts.outfit(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF10B981),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        r'$0.00 / mes',
-                        style: GoogleFonts.outfit(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Tu proyecto tiene facturación vinculada (Plan Blaze obligatorio para Cloud Functions). Tu consumo actual está 100% dentro de la cuota Always Free de Google Cloud.',
+                      style: GoogleFonts.nunito(
+                        fontSize: 12.5,
+                        color: isDark ? Colors.white70 : const Color(0xFF047857),
+                        height: 1.3,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  'Tus bases de datos están blindadas sin costo alguno. Las cuotas libres de Google Cloud se renuevan diariamente a medianoche sin cobros automáticos.',
-                  style: GoogleFonts.nunito(
-                    fontSize: 12.5,
-                    color: isDark ? Colors.white70 : const Color(0xFF047857),
-                    height: 1.3,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.amber.withValues(alpha: isDark ? 0.12 : 0.10),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.warning_amber_rounded, color: Colors.amber.shade700, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    r'Al tener tarjeta vinculada en Plan Blaze, exceder los 5 GB en Storage o 1 GB en Firestore generaría cobros. Monitorea los indicadores de abajo para asegurar que tu factura siempre permanezca en $0.00 CLP.',
+                    style: GoogleFonts.nunito(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.amber.shade200 : Colors.amber.shade900,
+                      height: 1.3,
+                    ),
                   ),
                 ),
               ],
@@ -1643,7 +1678,7 @@ class _StorageCapacitySection extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '• Para colecciones masivas de audios (> 1 GB), enlazar a YouTube evita saturar el almacenamiento.\n• Si subes audios directos a Storage, comprímelos a AAC/M4A a 64 kbps (~1.2 MB por tema). ¡Esto te permite albergar hasta 3.500 cantos completos 100% gratis!',
+                        '• Al estar en Plan Blaze, Google solo factura lo que exceda los 5 GB gratuitos. Mantenerte dentro de los indicadores garantiza \$0.00.\n• Para colecciones masivas de audios (> 1 GB), enlazar a YouTube evita saturar el almacenamiento (0 MB consumidos).\n• Si subes audios directos a Storage, comprímelos a AAC/M4A a 64 kbps (~1.2 MB por tema). ¡Esto te permite albergar hasta 3.500 cantos completos 100% gratis!',
                         style: GoogleFonts.nunito(
                           fontSize: 12,
                           color: isDark ? Colors.white70 : Colors.black87,
