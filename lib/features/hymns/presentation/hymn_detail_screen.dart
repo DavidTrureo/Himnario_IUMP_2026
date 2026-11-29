@@ -247,6 +247,8 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
   YoutubePlayerController? _youtubeController;
   String? _activeYoutubeKey;
   StreamSubscription? _youtubeSubscription;
+  bool _isYoutubePlaying = false;
+  GlobalKey? _activeYoutubeGlobalKey;
   final Map<int, ScrollController> _pageScrollControllers = {};
   bool _lockSwipe = false;
   bool _isVerticalDragging = false;
@@ -299,6 +301,8 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
     final hadActive = controller != null || _activeYoutubeKey != null;
     _youtubeController = null;
     _activeYoutubeKey = null;
+    _isYoutubePlaying = false;
+    _activeYoutubeGlobalKey = null;
     if (controller != null) {
       try {
         controller.close();
@@ -330,14 +334,22 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
       );
       _youtubeController = controller;
       _activeYoutubeKey = targetKey;
+      _isYoutubePlaying = true;
+      _activeYoutubeGlobalKey = GlobalKey();
 
-      // Suscripción al estado de reproducción de YouTube: si pasa a reproducir, pausar audio global
+      // Suscripción al estado de reproducción de YouTube: sincroniza audio global y estado visual
       _youtubeSubscription?.cancel();
       _youtubeSubscription = controller.stream.listen((value) {
-        if (value.playerState == PlayerState.playing) {
+        final isPlaying = value.playerState == PlayerState.playing;
+        if (isPlaying) {
           try {
             ref.read(globalAudioProvider.notifier).pause();
           } catch (_) {}
+        }
+        if (mounted && _isYoutubePlaying != isPlaying) {
+          setState(() {
+            _isYoutubePlaying = isPlaying;
+          });
         }
       });
 
@@ -2882,62 +2894,123 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                   _activeYoutubeKey == _youtubeKeyFor(hymn, videoId) &&
                   pageIndex == _currentIndex;
 
-              // En modo partitura oficial: colapsar reproductor para dar prioridad total al atril de partituras
+              // En modo partitura oficial: mini reproductor PIP compacto para ver partituras sin pausar el audio
               if (_viewMode == 'partitura') {
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (isThisYoutubeActive) ...[
-                      // Mantiene el reproductor de YouTube activo en segundo plano sin ocupar espacio visual en el atril
-                      SizedBox(
-                        width: 1,
-                        height: 1,
-                        child: Offstage(
-                          offstage: true,
-                          child: YoutubePlayer(
-                            key: ValueKey('yt_${hymn.collection}_${hymn.id}_$videoId'),
-                            controller: _youtubeController!,
-                          ),
-                        ),
-                      ),
                       Container(
                         margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6.5),
+                        padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: Colors.redAccent.withValues(alpha: isDark ? 0.20 : 0.10),
-                          borderRadius: BorderRadius.circular(20),
+                          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: Colors.redAccent.withValues(alpha: 0.38),
-                            width: 1,
+                            color: Colors.redAccent.withValues(alpha: 0.35),
+                            width: 1.2,
                           ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+                              blurRadius: 8,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
                         ),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.music_note_rounded, color: Colors.redAccent, size: 16),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Reproduciendo audio (YouTube)',
-                              style: GoogleFonts.outfit(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? const Color(0xFFFCA5A5) : Colors.redAccent,
+                            // Mini ventana de video de YouTube real (al tener dimensiones visibles, WebKit y Android NUNCA detienen el audio)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: SizedBox(
+                                width: 88,
+                                height: 49.5,
+                                child: YoutubePlayer(
+                                  key: _activeYoutubeGlobalKey ?? ValueKey('yt_${hymn.collection}_${hymn.id}_$videoId'),
+                                  controller: _youtubeController!,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 10),
-                            InkWell(
-                              onTap: () {
+                            Expanded(
+                              child: InkWell(
+                                onTap: () {
+                                  setState(() {
+                                    _viewMode = 'texto';
+                                  });
+                                },
+                                borderRadius: BorderRadius.circular(8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          width: 7,
+                                          height: 7,
+                                          decoration: BoxDecoration(
+                                            color: _isYoutubePlaying ? Colors.redAccent : Colors.grey,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          _isYoutubePlaying ? 'YouTube Oficial (Activo)' : 'YouTube Oficial (Pausado)',
+                                          style: GoogleFonts.outfit(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: _isYoutubePlaying ? Colors.redAccent : (isDark ? Colors.white60 : Colors.black54),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      hymn.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.outfit(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            // Botón Play / Pause directo
+                            IconButton(
+                              icon: Icon(
+                                _isYoutubePlaying
+                                    ? Icons.pause_circle_filled_rounded
+                                    : Icons.play_circle_filled_rounded,
+                                color: Colors.redAccent,
+                                size: 30,
+                              ),
+                              tooltip: _isYoutubePlaying ? 'Pausar audio' : 'Reanudar audio',
+                              onPressed: () {
+                                if (_isYoutubePlaying) {
+                                  _youtubeController?.pauseVideo();
+                                } else {
+                                  _youtubeController?.playVideo();
+                                }
+                              },
+                            ),
+                            // Botón Cerrar
+                            IconButton(
+                              icon: Icon(
+                                Icons.close_rounded,
+                                color: isDark ? Colors.white60 : Colors.black45,
+                                size: 20,
+                              ),
+                              tooltip: 'Detener YouTube',
+                              onPressed: () {
                                 _disposeYoutubePlayer();
                               },
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.all(3.5),
-                                decoration: const BoxDecoration(
-                                  color: Colors.redAccent,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.stop_rounded, color: Colors.white, size: 13),
-                              ),
                             ),
                           ],
                         ),
@@ -2994,9 +3067,44 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                   child: AspectRatio(
                     aspectRatio: 16 / 9,
                     child: isThisYoutubeActive
-                        ? YoutubePlayer(
-                            key: ValueKey('yt_${hymn.collection}_${hymn.id}_$videoId'),
-                            controller: _youtubeController!,
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              YoutubePlayer(
+                                key: _activeYoutubeGlobalKey ?? ValueKey('yt_${hymn.collection}_${hymn.id}_$videoId'),
+                                controller: _youtubeController!,
+                              ),
+                              // Si está en pausa o silenciado, asegurar SIEMPRE un botón central de Play grande y accesible
+                              if (!_isYoutubePlaying)
+                                Positioned.fill(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      _youtubeController?.playVideo();
+                                    },
+                                    child: Container(
+                                      color: Colors.black.withValues(alpha: 0.35),
+                                      child: Center(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                                          decoration: BoxDecoration(
+                                            color: Colors.redAccent.withValues(alpha: 0.92),
+                                            borderRadius: BorderRadius.circular(16),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black.withValues(alpha: 0.4),
+                                                blurRadius: 12,
+                                                offset: const Offset(0, 4),
+                                              ),
+                                            ],
+                                          ),
+                                          child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           )
                         : Material(
                             key: ValueKey('yt_thumb_${hymn.collection}_${hymn.id}_$videoId'),
