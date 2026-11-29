@@ -336,6 +336,21 @@ final onlyScoresFilterProvider =
       return OnlyScoresFilterNotifier();
     });
 
+// Notifier para filtro de revisión de administrador ('all', 'pending', 'reviewed')
+class AdminReviewFilterNotifier extends Notifier<String> {
+  @override
+  String build() => 'all';
+
+  void setFilter(String filter) {
+    state = filter;
+  }
+}
+
+final adminReviewFilterProvider =
+    NotifierProvider<AdminReviewFilterNotifier, String>(() {
+  return AdminReviewFilterNotifier();
+});
+
 // Provider para filtrar los himnos cargados
 final filteredHymnsProvider = Provider.family<AsyncValue<List<Hymn>>, bool>((
   ref,
@@ -360,6 +375,8 @@ final filteredHymnsProvider = Provider.family<AsyncValue<List<Hymn>>, bool>((
   final onlyChords = ref.watch(onlyChordsFilterProvider);
   final onlyAudio = ref.watch(onlyAudioFilterProvider);
   final onlyScores = ref.watch(onlyScoresFilterProvider);
+  final adminReviewFilter = ref.watch(adminReviewFilterProvider);
+  final adminMode = ref.watch(adminModeProvider);
 
   final Map<String, List<int>> categoryNumbers = {
     'Predicación': [
@@ -538,6 +555,14 @@ final filteredHymnsProvider = Provider.family<AsyncValue<List<Hymn>>, bool>((
 
     if (onlyScores) {
       result = result.where((hymn) => hymn.sheetMusicUrls.isNotEmpty).toList();
+    }
+
+    if (adminMode && adminReviewFilter != 'all') {
+      if (adminReviewFilter == 'pending') {
+        result = result.where((hymn) => !hymn.isReviewed).toList();
+      } else if (adminReviewFilter == 'reviewed') {
+        result = result.where((hymn) => hymn.isReviewed).toList();
+      }
     }
 
     if (selectedTone != 'Todos') {
@@ -2491,6 +2516,77 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                                       ),
                                                     ),
                                                   ],
+                                                  if (adminMode) ...[
+                                                    Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 3,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: (hymn.isReviewed
+                                                                ? const Color(0xFF10B981)
+                                                                : Colors.amber)
+                                                            .withValues(
+                                                              alpha: isDark
+                                                                  ? 0.16
+                                                                  : 0.09,
+                                                            ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              8,
+                                                            ),
+                                                        border: Border.all(
+                                                          color: (hymn.isReviewed
+                                                                  ? const Color(0xFF10B981)
+                                                                  : Colors.amber)
+                                                              .withValues(
+                                                                alpha: isDark
+                                                                    ? 0.35
+                                                                    : 0.25,
+                                                              ),
+                                                          width: 0.8,
+                                                        ),
+                                                      ),
+                                                      child: Row(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          Icon(
+                                                            hymn.isReviewed
+                                                                ? Icons.check_circle_rounded
+                                                                : Icons.pending_actions_rounded,
+                                                            color: hymn.isReviewed
+                                                                ? const Color(0xFF10B981)
+                                                                : Colors.amber.shade700,
+                                                            size: 12,
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 4,
+                                                          ),
+                                                          Text(
+                                                            hymn.isReviewed
+                                                                ? (hymn.formattedReviewedDate != null
+                                                                    ? 'Revisado (${hymn.formattedReviewedDate})'
+                                                                    : 'Revisado')
+                                                                : 'Pendiente',
+                                                            style: GoogleFonts.nunito(
+                                                              fontSize: 10,
+                                                              color: hymn.isReviewed
+                                                                  ? (isDark
+                                                                      ? const Color(0xFF6EE7B7)
+                                                                      : const Color(0xFF047857))
+                                                                  : (isDark
+                                                                      ? Colors.amber[200]
+                                                                      : Colors.amber[900]),
+                                                              fontWeight:
+                                                                  FontWeight.bold,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ],
                                                   if (hymn.tone.isNotEmpty)
                                                     Container(
                                                       padding:
@@ -3178,6 +3274,8 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
     final onlyAudio = ref.watch(onlyAudioFilterProvider);
     final onlyScores = ref.watch(onlyScoresFilterProvider);
     final onlyChords = ref.watch(onlyChordsFilterProvider);
+    final adminReviewFilter = ref.watch(adminReviewFilterProvider);
+    final adminMode = ref.watch(adminModeProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -3326,6 +3424,79 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                 },
               ),
             ),
+            // Filtros de Auditoría para Administrador
+            if (adminMode) ...[
+              // Filtro: Pendientes de Revisión
+              Padding(
+                padding: const EdgeInsets.only(right: 8.0),
+                child: FilterChip(
+                  avatar: Icon(
+                    Icons.pending_actions_rounded,
+                    size: 16,
+                    color: adminReviewFilter == 'pending' ? Colors.white : Colors.amber.shade700,
+                  ),
+                  label: const Text('Pendientes'),
+                  labelStyle: GoogleFonts.outfit(
+                    fontWeight: adminReviewFilter == 'pending' ? FontWeight.bold : FontWeight.w600,
+                    fontSize: 13,
+                    color: adminReviewFilter == 'pending'
+                        ? Colors.white
+                        : (isDark ? Colors.amber[200] : Colors.amber[900]),
+                  ),
+                  selected: adminReviewFilter == 'pending',
+                  selectedColor: Colors.amber[700],
+                  backgroundColor: isDark
+                      ? Colors.amber.withValues(alpha: 0.12)
+                      : Colors.amber.withValues(alpha: 0.08),
+                  side: BorderSide(
+                    color: adminReviewFilter == 'pending'
+                        ? Colors.amber[700]!
+                        : Colors.amber.withValues(alpha: 0.35),
+                    width: 1.1,
+                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  onSelected: (val) {
+                    ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'pending' : 'all');
+                    _resetScrollToTop();
+                  },
+                ),
+              ),
+              // Filtro: Revisados y Listos
+              Padding(
+                padding: const EdgeInsets.only(right: 8.0),
+                child: FilterChip(
+                  avatar: Icon(
+                    Icons.verified_rounded,
+                    size: 16,
+                    color: adminReviewFilter == 'reviewed' ? Colors.white : const Color(0xFF10B981),
+                  ),
+                  label: const Text('Revisados'),
+                  labelStyle: GoogleFonts.outfit(
+                    fontWeight: adminReviewFilter == 'reviewed' ? FontWeight.bold : FontWeight.w600,
+                    fontSize: 13,
+                    color: adminReviewFilter == 'reviewed'
+                        ? Colors.white
+                        : (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857)),
+                  ),
+                  selected: adminReviewFilter == 'reviewed',
+                  selectedColor: const Color(0xFF059669),
+                  backgroundColor: isDark
+                      ? const Color(0xFF10B981).withValues(alpha: 0.12)
+                      : const Color(0xFF10B981).withValues(alpha: 0.08),
+                  side: BorderSide(
+                    color: adminReviewFilter == 'reviewed'
+                        ? const Color(0xFF059669)
+                        : const Color(0xFF10B981).withValues(alpha: 0.35),
+                    width: 1.1,
+                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  onSelected: (val) {
+                    ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'reviewed' : 'all');
+                    _resetScrollToTop();
+                  },
+                ),
+              ),
+            ],
           ],
         ),
       ),
