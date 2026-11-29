@@ -1384,6 +1384,22 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                       ref.read(globalAudioProvider.notifier).pause();
                       _launchYouTubeSearch(hymn.title);
                       break;
+                    case 'toggle_review':
+                      final newStatus = !hymn.isReviewed;
+                      ref.read(hymnsProvider(hymn.collection).notifier).setHymnReviewed(hymn.id, isReviewed: newStatus);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            newStatus
+                                ? '✓ Canto marcado como Revisado y Listo hoy'
+                                : 'Estado de revisión removido',
+                            style: GoogleFonts.nunito(),
+                          ),
+                          behavior: SnackBarBehavior.floating,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      );
+                      break;
                     case 'edit':
                       _showEditHymnDialog(context, ref, hymn);
                       break;
@@ -1501,6 +1517,30 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                     ),
                   if (adminMode) ...[
                     const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: 'toggle_review',
+                      child: Row(
+                        children: [
+                          Icon(
+                            hymn.isReviewed ? Icons.verified_rounded : Icons.pending_actions_rounded,
+                            size: 20,
+                            color: hymn.isReviewed ? const Color(0xFF10B981) : Colors.amber.shade700,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              hymn.isReviewed
+                                  ? 'Revisado (${hymn.formattedReviewedDate ?? "Listo"})'
+                                  : 'Marcar como Revisado hoy',
+                              style: GoogleFonts.nunito(
+                                color: hymn.isReviewed ? const Color(0xFF10B981) : Colors.amber.shade900,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                     PopupMenuItem(
                       value: 'edit',
                       child: Row(
@@ -3209,6 +3249,69 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
             ),
           ),
 
+        // Distintivo de Auditoría / Revisión para Administradores
+        if (ref.watch(adminModeProvider))
+          Padding(
+            padding: EdgeInsets.only(bottom: _viewMode == 'partitura' ? 8 : 12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () {
+                final newStatus = !hymn.isReviewed;
+                ref.read(hymnsProvider(hymn.collection).notifier).setHymnReviewed(hymn.id, isReviewed: newStatus);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      newStatus
+                          ? '✓ Canto marcado como Revisado y Listo hoy'
+                          : 'Estado de revisión removido',
+                      style: GoogleFonts.nunito(),
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                );
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(
+                  color: hymn.isReviewed
+                      ? const Color(0xFF10B981).withValues(alpha: isDark ? 0.16 : 0.10)
+                      : Colors.amber.withValues(alpha: isDark ? 0.14 : 0.08),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: hymn.isReviewed
+                        ? const Color(0xFF10B981).withValues(alpha: isDark ? 0.45 : 0.3)
+                        : Colors.amber.withValues(alpha: isDark ? 0.4 : 0.25),
+                    width: 1.0,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      hymn.isReviewed ? Icons.verified_rounded : Icons.pending_actions_rounded,
+                      size: 15,
+                      color: hymn.isReviewed ? const Color(0xFF10B981) : Colors.amber.shade700,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      hymn.isReviewed
+                          ? '✓ Revisado y Listo: ${hymn.formattedReviewedDate ?? "Hoy"}'
+                          : 'Pendiente de Revisión (Toca para marcar)',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: hymn.isReviewed
+                            ? (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857))
+                            : (isDark ? Colors.amber.shade200 : Colors.amber.shade900),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
         // Toggle Letra / Partitura
         Container(
           decoration: BoxDecoration(
@@ -3953,6 +4056,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
         ? hymn.collection
         : 'iump';
     String selectedCategory = hymn.category;
+    bool markAsReviewed = hymn.isReviewed;
 
     // Variables de estado locales para la subida y grabación de audio
     bool isUploading = false;
@@ -4742,6 +4846,61 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                           return null;
                         },
                       ),
+                      const SizedBox(height: 16),
+                      // Casilla de verificación: Marcar como Canto Revisado y Listo
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: (markAsReviewed ? const Color(0xFF10B981) : Colors.amber).withValues(alpha: isDark ? 0.12 : 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: (markAsReviewed ? const Color(0xFF10B981) : Colors.amber).withValues(alpha: 0.35),
+                            width: 1.1,
+                          ),
+                        ),
+                        child: CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          value: markAsReviewed,
+                          activeColor: const Color(0xFF10B981),
+                          title: Row(
+                            children: [
+                              Icon(
+                                markAsReviewed ? Icons.verified_rounded : Icons.pending_actions_rounded,
+                                size: 18,
+                                color: markAsReviewed ? const Color(0xFF10B981) : Colors.amber.shade700,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Marcar como Canto Revisado y Listo',
+                                  style: GoogleFonts.outfit(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13.5,
+                                    color: isDark ? Colors.white : Colors.black87,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            markAsReviewed && hymn.isReviewed && hymn.formattedReviewedDate != null
+                                ? 'Última revisión efectiva: ${hymn.formattedReviewedDate}'
+                                : (markAsReviewed
+                                    ? 'Se registrará con la fecha de hoy al guardar'
+                                    : 'Sin marcar como revisado'),
+                            style: GoogleFonts.nunito(
+                              fontSize: 11.5,
+                              color: isDark ? Colors.white70 : Colors.black54,
+                            ),
+                          ),
+                          onChanged: (val) {
+                            setState(() {
+                              markAsReviewed = val ?? false;
+                            });
+                          },
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -4780,6 +4939,30 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                         }
                       }
 
+                      final hasRealChanges =
+                          titleController.text.trim().toUpperCase() != hymn.title.trim().toUpperCase() ||
+                          finalToneNote != hymn.toneNote ||
+                          beatsController.text.trim() != hymn.beats.trim() ||
+                          timeSignatureController.text.trim() != hymn.timeSignature.trim() ||
+                          lyricsController.text.trim() != hymn.lyrics.trim() ||
+                          audioUrlController.text.trim() != hymn.audioUrl.trim() ||
+                          selectedCategory.trim() != hymn.category.trim() ||
+                          selectedCollection != hymn.collection;
+
+                      final String? finalReviewedAt;
+                      final bool shouldClearReviewedAt;
+                      if (!markAsReviewed) {
+                        finalReviewedAt = null;
+                        shouldClearReviewedAt = true;
+                      } else {
+                        shouldClearReviewedAt = false;
+                        if (hasRealChanges || !hymn.isReviewed) {
+                          finalReviewedAt = DateTime.now().toIso8601String();
+                        } else {
+                          finalReviewedAt = hymn.reviewedAt;
+                        }
+                      }
+
                       final messenger = ScaffoldMessenger.of(context);
                       final isMoving = selectedCollection != hymn.collection;
 
@@ -4806,6 +4989,8 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                               lyrics: lyricsController.text.trim(),
                               audioUrl: audioUrlController.text.trim(),
                               category: selectedCategory,
+                              reviewedAt: finalReviewedAt,
+                              clearReviewedAt: shouldClearReviewedAt,
                             ),
                             selectedCollection,
                           );
@@ -4820,6 +5005,8 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                             isNew: false,
                             audioUrl: audioUrlController.text.trim(),
                             category: selectedCategory,
+                            reviewedAt: finalReviewedAt,
+                            clearReviewedAt: shouldClearReviewedAt,
                           );
                         }
 
@@ -4831,7 +5018,14 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
 
                         messenger.showSnackBar(
                           SnackBar(
-                            content: Text('Himno guardado con éxito', style: GoogleFonts.nunito()),
+                            content: Text(
+                              finalReviewedAt != null
+                                  ? (hasRealChanges
+                                      ? 'Himno modificado y registrado con fecha de hoy'
+                                      : 'Himno guardado y marcado como revisado')
+                                  : 'Himno guardado con éxito',
+                              style: GoogleFonts.nunito(),
+                            ),
                             behavior: SnackBarBehavior.floating,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),

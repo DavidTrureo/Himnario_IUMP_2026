@@ -21,6 +21,7 @@ class Hymn {
   final String category;
   final List<String> sheetMusicUrls;
   final bool isLocalOnly;
+  final String? reviewedAt;
   final String normalizedTitle;
   final String normalizedSearchableText;
 
@@ -36,6 +37,7 @@ class Hymn {
     this.category = '',
     this.sheetMusicUrls = const [],
     this.isLocalOnly = false,
+    this.reviewedAt,
   })  : normalizedTitle = normalizeString(title),
         normalizedSearchableText = normalizeString('$id $title $lyrics');
 
@@ -88,6 +90,17 @@ class Hymn {
 
   bool get hasSheetMusic => sheetMusicUrls.isNotEmpty;
 
+  bool get isReviewed => reviewedAt != null && reviewedAt!.trim().isNotEmpty;
+
+  DateTime? get reviewedAtDate => isReviewed ? DateTime.tryParse(reviewedAt!) : null;
+
+  String? get formattedReviewedDate {
+    final dt = reviewedAtDate;
+    if (dt == null) return null;
+    final months = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sep.', 'oct.', 'nov.', 'dic.'];
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+  }
+
   factory Hymn.fromJson(Map<String, dynamic> json, String collection) {
     final rawTone = json['tone'] as String? ?? '';
     String toneNote = json['toneNote'] as String? ?? '';
@@ -114,6 +127,7 @@ class Hymn {
       audioUrl: json['audioUrl'] as String? ?? '',
       category: json['category'] as String? ?? '',
       sheetMusicUrls: (json['sheetMusicUrls'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
+      reviewedAt: json['reviewedAt'] as String?,
     );
   }
 
@@ -129,6 +143,7 @@ class Hymn {
       'audioUrl': audioUrl,
       'sheetMusicUrls': sheetMusicUrls,
       'category': category,
+      'reviewedAt': reviewedAt,
     };
   }
 
@@ -141,6 +156,9 @@ class Hymn {
     String? audioUrl,
     String? category,
     List<String>? sheetMusicUrls,
+    bool? isLocalOnly,
+    String? reviewedAt,
+    bool clearReviewedAt = false,
   }) {
     return Hymn(
       id: id,
@@ -152,6 +170,9 @@ class Hymn {
       collection: collection,
       audioUrl: audioUrl ?? this.audioUrl,
       category: category ?? this.category,
+      sheetMusicUrls: sheetMusicUrls ?? this.sheetMusicUrls,
+      isLocalOnly: isLocalOnly ?? this.isLocalOnly,
+      reviewedAt: clearReviewedAt ? null : (reviewedAt ?? this.reviewedAt),
     );
   }
 
@@ -1292,6 +1313,8 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     String? audioUrl,
     String? category,
     List<String>? sheetMusicUrls,
+    String? reviewedAt,
+    bool clearReviewedAt = false,
   }) async {
     final firestore = FirebaseFirestore.instance;
     final formattedLyrics = Hymn.formatLyricsForSaving(lyrics, collection);
@@ -1301,7 +1324,18 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       beats: beats.trim(),
       timeSignature: timeSignature.trim(),
     );
-    final data = {
+
+    String? resolvedReviewedAt;
+    if (clearReviewedAt) {
+      resolvedReviewedAt = null;
+    } else if (reviewedAt != null) {
+      resolvedReviewedAt = reviewedAt;
+    } else if (!isNew && state.hasValue) {
+      final existing = state.value!.where((h) => h.id == id).firstOrNull;
+      resolvedReviewedAt = existing?.reviewedAt;
+    }
+
+    final data = <String, dynamic>{
       'id': id,
       'title': title.trim().toUpperCase(),
       'toneNote': cleanToneNote,
@@ -1313,6 +1347,7 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       'audioUrl': audioUrl ?? '',
       'category': category ?? '',
       'sheetMusicUrls': sheetMusicUrls ?? [],
+      'reviewedAt': resolvedReviewedAt,
     };
     
     // Actualización optimista inmediata en memoria (0 ms)
@@ -1327,6 +1362,7 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       audioUrl: audioUrl ?? '',
       category: category ?? '',
       sheetMusicUrls: sheetMusicUrls ?? [],
+      reviewedAt: resolvedReviewedAt,
     );
 
     if (state.hasValue) {
@@ -1351,6 +1387,37 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     // Escribir en caliente al archivo local en modo debug de desarrollo
     if (!kIsWeb && kDebugMode) {
       await _syncToSourceFile();
+    }
+  }
+
+  /// Alterna o establece el estado de revisión de un canto con timestamp exacto
+  Future<void> setHymnReviewed(int id, {required bool isReviewed}) async {
+    final nowIso = isReviewed ? DateTime.now().toIso8601String() : null;
+    final firestore = FirebaseFirestore.instance;
+    
+    // Actualización optimista inmediata en memoria (0 ms)
+    if (state.hasValue) {
+      final currentList = List<Hymn>.from(state.value!);
+      final index = currentList.indexWhere((h) => h.id == id);
+      if (index != -1) {
+        final oldHymn = currentList[index];
+        final newHymn = oldHymn.copyWith(
+          reviewedAt: nowIso,
+          clearReviewedAt: !isReviewed,
+        );
+        currentList[index] = newHymn;
+        state = AsyncValue.data(currentList);
+      }
+    }
+    
+    try {
+      await firestore.collection(collection).doc(id.toString()).update({
+        'reviewedAt': nowIso,
+      });
+      ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
+    } catch (e) {
+      ref.read(databaseStatusProvider.notifier).setStatus('Offline: $e');
+      rethrow;
     }
   }
 
@@ -1445,7 +1512,9 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       'lyrics': formattedLyrics,
       'collection': targetCollection,
       'audioUrl': hymn.audioUrl,
+      'category': hymn.category,
       'sheetMusicUrls': hymn.sheetMusicUrls,
+      'reviewedAt': hymn.reviewedAt,
     };
     
     // Actualización optimista de la colección destino (previene sobreescrituras en movimientos rápidos)
