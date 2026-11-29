@@ -5005,6 +5005,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                             isNew: false,
                             audioUrl: audioUrlController.text.trim(),
                             category: selectedCategory,
+                            sheetMusicUrls: hymn.sheetMusicUrls,
                             reviewedAt: finalReviewedAt,
                             clearReviewedAt: shouldClearReviewedAt,
                           );

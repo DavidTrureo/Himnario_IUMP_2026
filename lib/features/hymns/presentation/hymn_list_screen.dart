@@ -1329,6 +1329,7 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                 isNew: false,
                 audioUrl: existingHymn.audioUrl,
                 category: categoryToAssign,
+                sheetMusicUrls: existingHymn.sheetMusicUrls,
               )
               .timeout(const Duration(seconds: 8));
           updatedCount++;
