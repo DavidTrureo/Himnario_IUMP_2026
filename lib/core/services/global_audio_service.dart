@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
@@ -53,7 +55,8 @@ class GlobalAudioState {
   }
 }
 
-class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
+class GlobalAudioNotifier extends Notifier<GlobalAudioState>
+    with WidgetsBindingObserver {
   static AudioPlayer? _persistentPlayerInstance;
 
   /// Detiene y limpia globalmente cualquier reproducción activa
@@ -70,16 +73,49 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
   StreamSubscription? _playerStateSub;
   StreamSubscription? _durationSub;
   StreamSubscription? _positionSub;
+  StreamSubscription? _interruptionSub;
+  StreamSubscription? _becomingNoisySub;
   String? _currentAudioUrl;
   Duration _lastEmittedPos = Duration.zero;
   int _activeSessionId = 0;
 
   @override
   GlobalAudioState build() {
+    WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() {
+      WidgetsBinding.instance.removeObserver(this);
       _cleanup();
     });
     return const GlobalAudioState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncWithHardwarePlayer();
+    }
+  }
+
+  /// Sincroniza el estado reactivo con el reproductor nativo
+  /// evitando que el botón de play/pause quede desfasado cuando la app sale y vuelve de segundo plano.
+  void _syncWithHardwarePlayer() {
+    final player = _player;
+    if (player == null) {
+      if (state.isPlaying) {
+        state = state.copyWith(isPlaying: false);
+      }
+      return;
+    }
+
+    final isActuallyPlaying = player.playing &&
+        (player.processingState == ProcessingState.ready ||
+            player.processingState == ProcessingState.buffering);
+
+    if (state.isPlaying != isActuallyPlaying) {
+      debugPrint(
+          '>>> [GlobalAudio] Sincronización con hardware nativo: playing=$isActuallyPlaying');
+      state = state.copyWith(isPlaying: isActuallyPlaying);
+    }
   }
 
   void _cleanup() {
@@ -99,6 +135,10 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
     _durationSub = null;
     _positionSub?.cancel();
     _positionSub = null;
+    _interruptionSub?.cancel();
+    _interruptionSub = null;
+    _becomingNoisySub?.cancel();
+    _becomingNoisySub = null;
   }
 
   /// Inicializa de forma perezosa una ÚNICA instancia persistente de AudioPlayer
@@ -113,7 +153,9 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
     _cleanupSubscriptions();
 
     _playerStateSub = player.playerStateStream.listen((ps) {
-      final playing = ps.playing;
+      final isReadyOrBuffering = ps.processingState == ProcessingState.ready ||
+          ps.processingState == ProcessingState.buffering;
+      final isActuallyPlaying = ps.playing && isReadyOrBuffering;
       final loading = ps.processingState == ProcessingState.loading ||
           ps.processingState == ProcessingState.buffering;
 
@@ -127,7 +169,11 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
           state = state.copyWith(isPlaying: false, position: Duration.zero);
         }
       } else {
-        state = state.copyWith(isPlaying: playing, isLoading: loading);
+        // En estado idle/stopped o sin audio cargado, isPlaying es false
+        state = state.copyWith(
+          isPlaying: isActuallyPlaying,
+          isLoading: loading,
+        );
       }
     });
 
@@ -146,6 +192,36 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
         state = state.copyWith(position: p);
       }
     });
+
+    // Gestión de interrupciones de audio nativas (llamadas telefónicas, Siri, desconexión de auriculares)
+    if (!kIsWeb) {
+      AudioSession.instance.then((session) {
+        _interruptionSub?.cancel();
+        _interruptionSub = session.interruptionEventStream.listen((event) {
+          if (event.begin) {
+            switch (event.type) {
+              case AudioInterruptionType.duck:
+                break;
+              case AudioInterruptionType.pause:
+              case AudioInterruptionType.unknown:
+                pause();
+                break;
+            }
+          } else {
+            _syncWithHardwarePlayer();
+          }
+        });
+
+        _becomingNoisySub?.cancel();
+        _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
+          debugPrint(
+              '>>> [GlobalAudio] Auriculares desconectados (Becoming Noisy): pausando audio automáticamente');
+          pause();
+        });
+      }).catchError((e) {
+        debugPrint('>>> [GlobalAudio] Advertencia configurando AudioSession: $e');
+      });
+    }
 
     return player;
   }
@@ -175,13 +251,17 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
 
     final url = hymn.audioUrl.trim();
 
-    // 1. Si es exactamente el mismo canto y URL, simplemente alternar play/pause
+    // 1. Si es exactamente el mismo canto y URL, alternar según el estado real del hardware
     if (_player != null &&
         _currentAudioUrl == url &&
+        _player?.audioSource != null &&
         state.hymn?.id == hymn.id &&
         state.hymn?.collection == hymn.collection) {
       state = state.copyWith(isVisible: true);
-      if (state.isPlaying) {
+      final isActuallyPlaying = _player!.playing &&
+          (_player!.processingState == ProcessingState.ready ||
+              _player!.processingState == ProcessingState.buffering);
+      if (isActuallyPlaying) {
         await pause();
       } else {
         await resume();
@@ -231,8 +311,6 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
               '>>> [GlobalAudio] Reproduciendo desde caché local: $localPath');
           await player.setFilePath(localPath);
         } else {
-          // Streaming progresivo directo nativo: ExoPlayer y AVPlayer manejan buffers
-          // nativos en memoria y disco mucho mejor y sin los bloqueos de archivo de LockCachingAudioSource
           debugPrint(
               '>>> [GlobalAudio] Streaming directo nativo desde URL: $url');
           await player
@@ -252,6 +330,10 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
     } on TimeoutException {
       if (_activeSessionId == currentSession) {
         debugPrint('>>> [GlobalAudio] Timeout al conectar con el audio');
+        _currentAudioUrl = null;
+        try {
+          await _player?.stop();
+        } catch (_) {}
         state = state.copyWith(
           isLoading: false,
           isPlaying: false,
@@ -261,6 +343,10 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
     } catch (e) {
       if (_activeSessionId == currentSession) {
         debugPrint('>>> [GlobalAudio] Error al reproducir audio: $e');
+        _currentAudioUrl = null;
+        try {
+          await _player?.stop();
+        } catch (_) {}
         state = state.copyWith(
           isLoading: false,
           isPlaying: false,
@@ -284,6 +370,10 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
       return;
     }
     try {
+      if (_player != null &&
+          _player!.processingState == ProcessingState.completed) {
+        await _player!.seek(Duration.zero);
+      }
       await _player?.play();
       state = state.copyWith(isPlaying: true, isVisible: true);
     } catch (_) {
@@ -294,7 +384,13 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState> {
   }
 
   Future<void> togglePlayPause() async {
-    if (state.isPlaying) {
+    final player = _player;
+    final isActuallyPlaying = player != null &&
+        player.playing &&
+        (player.processingState == ProcessingState.ready ||
+            player.processingState == ProcessingState.buffering);
+
+    if (isActuallyPlaying) {
       await pause();
     } else {
       await resume();
