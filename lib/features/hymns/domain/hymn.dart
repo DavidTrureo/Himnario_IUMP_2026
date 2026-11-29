@@ -1335,6 +1335,16 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       resolvedReviewedAt = existing?.reviewedAt;
     }
 
+    final List<String> resolvedSheetMusicUrls;
+    if (sheetMusicUrls != null) {
+      resolvedSheetMusicUrls = sheetMusicUrls;
+    } else if (!isNew && state.hasValue) {
+      final existing = state.value!.where((h) => h.id == id).firstOrNull;
+      resolvedSheetMusicUrls = existing?.sheetMusicUrls ?? [];
+    } else {
+      resolvedSheetMusicUrls = [];
+    }
+
     final data = <String, dynamic>{
       'id': id,
       'title': title.trim().toUpperCase(),
@@ -1346,7 +1356,7 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       'collection': collection,
       'audioUrl': audioUrl ?? '',
       'category': category ?? '',
-      'sheetMusicUrls': sheetMusicUrls ?? [],
+      'sheetMusicUrls': resolvedSheetMusicUrls,
       'reviewedAt': resolvedReviewedAt,
     };
     
@@ -1361,7 +1371,7 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       collection: collection,
       audioUrl: audioUrl ?? '',
       category: category ?? '',
-      sheetMusicUrls: sheetMusicUrls ?? [],
+      sheetMusicUrls: resolvedSheetMusicUrls,
       reviewedAt: resolvedReviewedAt,
     );
 
