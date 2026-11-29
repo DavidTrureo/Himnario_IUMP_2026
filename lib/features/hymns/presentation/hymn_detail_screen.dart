@@ -2824,6 +2824,12 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
               ),
             );
 
+            // En modo partitura oficial omitimos el icono decorativo gigante
+            // para maximizar el espacio vertical de la partitura
+            if (_viewMode == 'partitura') {
+              return const SizedBox.shrink();
+            }
+
             if (!hasMultiple) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 16),
@@ -3291,42 +3297,50 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                 ),
                 ),
               )
-            : Padding(
-                padding: EdgeInsets.fromLTRB(
-                  12.0, 
-                  10.0, 
-                  12.0, 
-                  MediaQuery.of(context).padding.bottom
-                ),
-                child: Center(
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 800),
-                    child: Column(
-                      children: [
-                        if (kIsWeb)
-                          _buildWebDownloadAppBanner(context, hymn, isDark, theme),
-                        header,
-                        const SizedBox(height: 8),
-                        Expanded(
-                          child: ClipRRect(
+            : Scrollbar(
+                controller: pageScrollController,
+                interactive: true,
+                child: SingleChildScrollView(
+                  controller: pageScrollController,
+                  physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                  padding: EdgeInsets.fromLTRB(
+                    12.0, 
+                    10.0, 
+                    12.0, 
+                    MediaQuery.of(context).padding.bottom
+                  ),
+                  child: Center(
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 800),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (kIsWeb)
+                            _buildWebDownloadAppBanner(context, hymn, isDark, theme),
+                          header,
+                          const SizedBox(height: 10),
+                          ClipRRect(
                             borderRadius: BorderRadius.circular(16),
                             child: Container(
+                              height: MediaQuery.of(context).size.width >= 600
+                                  ? (MediaQuery.of(context).size.height * 0.72).clamp(520.0, 950.0)
+                                  : (MediaQuery.of(context).size.height * 0.65).clamp(460.0, 620.0),
                               color: isDark ? Colors.black26 : Colors.white70,
                               child: SheetMusicViewer(hymn: hymn, isEmbedded: true),
                             ),
                           ),
-                        ),
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 250),
-                          curve: Curves.easeOutCubic,
-                          height: _showControlPanel
-                              ? 210.0
-                              : (ref.watch(globalAudioProvider.select((s) => s.isVisible && s.hymn != null))
-                                  ? (MediaQuery.of(context).size.width >= 600 ? 160.0 : 185.0)
-                                  : (MediaQuery.of(context).size.width >= 600 ? 40.0 : 105.0)),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeOutCubic,
+                            height: _showControlPanel
+                                ? 210.0
+                                : (ref.watch(globalAudioProvider.select((s) => s.isVisible && s.hymn != null))
+                                    ? (MediaQuery.of(context).size.width >= 600 ? 160.0 : 185.0)
+                                    : (MediaQuery.of(context).size.width >= 600 ? 40.0 : 105.0)),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                      ),
                     ),
                   ),
                 ),
