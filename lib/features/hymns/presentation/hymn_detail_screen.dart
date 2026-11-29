@@ -319,10 +319,9 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
       return;
     }
 
-    // Pausar audio global inmediatamente para evitar colisión sonora
-    // y sincronizar el estado del botón a Play (▶) de inmediato
+    // Detener y cerrar el reproductor de audio global para evitar superposiciones y colisiones sonoras
     try {
-      ref.read(globalAudioProvider.notifier).pause();
+      ref.read(globalAudioProvider.notifier).stopAndClose();
     } catch (_) {}
 
     _disposeYoutubePlayer(notify: false);
@@ -343,7 +342,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
         final isPlaying = value.playerState == PlayerState.playing;
         if (isPlaying) {
           try {
-            ref.read(globalAudioProvider.notifier).pause();
+            ref.read(globalAudioProvider.notifier).stopAndClose();
           } catch (_) {}
         }
         if (mounted && _isYoutubePlaying != isPlaying) {
@@ -1307,6 +1306,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                             return false;
                           });
                         } else {
+                          _disposeYoutubePlayer();
                           ref.read(globalAudioProvider.notifier).playHymn(hymn);
                         }
                       },
@@ -3320,10 +3320,10 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                           duration: const Duration(milliseconds: 250),
                           curve: Curves.easeOutCubic,
                           height: _showControlPanel
-                              ? 140.0
+                              ? 210.0
                               : (ref.watch(globalAudioProvider.select((s) => s.isVisible && s.hymn != null))
-                                  ? (MediaQuery.of(context).size.width >= 600 ? 75.0 : 85.0)
-                                  : (MediaQuery.of(context).size.width >= 600 ? 10.0 : 16.0)),
+                                  ? (MediaQuery.of(context).size.width >= 600 ? 160.0 : 185.0)
+                                  : (MediaQuery.of(context).size.width >= 600 ? 40.0 : 105.0)),
                         ),
                         const SizedBox(height: 8),
                       ],
