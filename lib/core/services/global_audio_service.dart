@@ -91,30 +91,45 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      // Al salir de la app (ej. abrir WhatsApp o cambiar de aplicación),
+      // pausamos limpiamente para fijar el estado en pausa sin que el OS congele el socket de audio.
+      if (_player != null && _player!.playing) {
+        _player!.pause();
+        this.state = this.state.copyWith(
+          isPlaying: false,
+          isLoading: false,
+        );
+      }
+    } else if (state == AppLifecycleState.resumed) {
       _syncWithHardwarePlayer();
     }
   }
 
   /// Sincroniza el estado reactivo con el reproductor nativo
-  /// evitando que el botón de play/pause quede desfasado cuando la app sale y vuelve de segundo plano.
+  /// garantizando que el botón de play/pause refleje fielmente si hay audio saliendo.
   void _syncWithHardwarePlayer() {
     final player = _player;
     if (player == null) {
       if (state.isPlaying) {
-        state = state.copyWith(isPlaying: false);
+        state = state.copyWith(isPlaying: false, isLoading: false);
       }
       return;
     }
 
     final isActuallyPlaying = player.playing &&
-        (player.processingState == ProcessingState.ready ||
-            player.processingState == ProcessingState.buffering);
+        player.processingState == ProcessingState.ready;
 
-    if (state.isPlaying != isActuallyPlaying) {
+    final isLoading = player.processingState == ProcessingState.loading ||
+        (player.playing && player.processingState == ProcessingState.buffering);
+
+    if (state.isPlaying != isActuallyPlaying || state.isLoading != isLoading) {
       debugPrint(
-          '>>> [GlobalAudio] Sincronización con hardware nativo: playing=$isActuallyPlaying');
-      state = state.copyWith(isPlaying: isActuallyPlaying);
+          '>>> [GlobalAudio] Sincronización con hardware nativo: playing=$isActuallyPlaying, loading=$isLoading');
+      state = state.copyWith(
+        isPlaying: isActuallyPlaying,
+        isLoading: isLoading,
+      );
     }
   }
 
@@ -153,11 +168,10 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     _cleanupSubscriptions();
 
     _playerStateSub = player.playerStateStream.listen((ps) {
-      final isReadyOrBuffering = ps.processingState == ProcessingState.ready ||
-          ps.processingState == ProcessingState.buffering;
-      final isActuallyPlaying = ps.playing && isReadyOrBuffering;
+      final isActuallyPlaying =
+          ps.playing && ps.processingState == ProcessingState.ready;
       final loading = ps.processingState == ProcessingState.loading ||
-          ps.processingState == ProcessingState.buffering;
+          (ps.playing && ps.processingState == ProcessingState.buffering);
 
       if (ps.processingState == ProcessingState.completed) {
         if (state.isLooping) {
@@ -166,7 +180,11 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
         } else {
           player.pause();
           player.seek(Duration.zero);
-          state = state.copyWith(isPlaying: false, position: Duration.zero);
+          state = state.copyWith(
+            isPlaying: false,
+            isLoading: false,
+            position: Duration.zero,
+          );
         }
       } else {
         // En estado idle/stopped o sin audio cargado, isPlaying es false
@@ -246,7 +264,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     }
   }
 
-  Future<void> playHymn(Hymn hymn) async {
+  Future<void> playHymn(Hymn hymn, {Duration? startPosition}) async {
     if (hymn.audioUrl.trim().isEmpty) return;
 
     final url = hymn.audioUrl.trim();
@@ -259,8 +277,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
         state.hymn?.collection == hymn.collection) {
       state = state.copyWith(isVisible: true);
       final isActuallyPlaying = _player!.playing &&
-          (_player!.processingState == ProcessingState.ready ||
-              _player!.processingState == ProcessingState.buffering);
+          _player!.processingState == ProcessingState.ready;
       if (isActuallyPlaying) {
         await pause();
       } else {
@@ -271,6 +288,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
 
     // 2. Token de sesión incremental: invalida en seco cualquier solicitud previa que siga volando
     final currentSession = ++_activeSessionId;
+    final initialPos = startPosition ?? Duration.zero;
 
     // 3. Notificar inmediatamente a la UI del nuevo canto y poner en estado de carga
     state = state.copyWith(
@@ -278,7 +296,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
       isLoading: true,
       isPlaying: false,
       isVisible: true,
-      position: Duration.zero,
+      position: initialPos,
       duration: Duration.zero,
       clearErrorMessage: true,
     );
@@ -325,6 +343,10 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
       // Si otra solicitud superó a esta durante la conexión de red, descartar en silencio
       if (_activeSessionId != currentSession) return;
 
+      if (initialPos > Duration.zero) {
+        await player.seek(initialPos);
+      }
+
       state = state.copyWith(isLoading: false);
       await player.play();
     } on TimeoutException {
@@ -356,30 +378,88 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     }
   }
 
+  Future<void> _reloadAudioSource(Hymn hymn, Duration seekPosition) async {
+    final url = hymn.audioUrl.trim();
+    if (url.isEmpty) return;
+
+    final currentSession = ++_activeSessionId;
+    state = state.copyWith(isLoading: true, isPlaying: false, isVisible: true);
+
+    try {
+      final player = _getOrCreatePlayer();
+      _currentAudioUrl = url;
+
+      if (kIsWeb) {
+        await player.setUrl(url).timeout(const Duration(seconds: 14));
+      } else {
+        final localPath = await _getLocalAudioPath(url);
+        final file = localPath.isNotEmpty ? File(localPath) : null;
+        if (file != null && await file.exists()) {
+          await player.setFilePath(localPath);
+        } else {
+          await player
+              .setAudioSource(
+                AudioSource.uri(Uri.parse(url)),
+                preload: true,
+              )
+              .timeout(const Duration(seconds: 14));
+        }
+      }
+
+      if (_activeSessionId != currentSession) return;
+
+      if (seekPosition > Duration.zero) {
+        await player.seek(seekPosition);
+      }
+
+      state = state.copyWith(
+        isLoading: false,
+        isPlaying: true,
+        position: seekPosition,
+        clearErrorMessage: true,
+      );
+      await player.play();
+    } catch (e) {
+      if (_activeSessionId == currentSession) {
+        debugPrint('>>> [GlobalAudio] Error en _reloadAudioSource: $e');
+        state = state.copyWith(
+          isLoading: false,
+          isPlaying: false,
+          errorMessage: 'Error al reanudar audio',
+        );
+      }
+    }
+  }
+
   Future<void> pause() async {
     try {
       await _player?.pause();
     } catch (_) {}
-    state = state.copyWith(isPlaying: false);
+    state = state.copyWith(isPlaying: false, isLoading: false);
   }
 
   Future<void> resume() async {
-    if (state.hymn != null &&
-        (_currentAudioUrl == null || _player?.audioSource == null)) {
-      await playHymn(state.hymn!);
+    final currentHymn = state.hymn;
+    if (currentHymn == null) return;
+
+    final player = _player;
+    if (player == null || player.audioSource == null || _currentAudioUrl == null) {
+      await _reloadAudioSource(currentHymn, state.position);
       return;
     }
+
     try {
-      if (_player != null &&
-          _player!.processingState == ProcessingState.completed) {
-        await _player!.seek(Duration.zero);
+      if (player.processingState == ProcessingState.completed) {
+        await player.seek(Duration.zero);
+      } else if (player.processingState == ProcessingState.idle) {
+        await _reloadAudioSource(currentHymn, state.position);
+        return;
       }
-      await _player?.play();
-      state = state.copyWith(isPlaying: true, isVisible: true);
-    } catch (_) {
-      if (state.hymn != null) {
-        await playHymn(state.hymn!);
-      }
+      state = state.copyWith(isPlaying: true, isLoading: false, isVisible: true);
+      await player.play();
+    } catch (e) {
+      debugPrint('>>> [GlobalAudio] Falló play() en resume, recargando socket en ${state.position}: $e');
+      await _reloadAudioSource(currentHymn, state.position);
     }
   }
 
@@ -387,8 +467,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     final player = _player;
     final isActuallyPlaying = player != null &&
         player.playing &&
-        (player.processingState == ProcessingState.ready ||
-            player.processingState == ProcessingState.buffering);
+        player.processingState == ProcessingState.ready;
 
     if (isActuallyPlaying) {
       await pause();

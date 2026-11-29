@@ -241,7 +241,7 @@ class _SheetMusicViewerState extends ConsumerState<SheetMusicViewer> {
   }
 
   void _openFullScreen(List<SheetMusicItem> items, int initialIndex) {
-    Navigator.of(context).push(
+    Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(
         builder: (context) => FullScreenSheetMusicViewer(
           hymn: widget.hymn,
