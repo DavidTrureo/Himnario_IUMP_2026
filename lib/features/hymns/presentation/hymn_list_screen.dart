@@ -2519,6 +2519,7 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                                   ],
                                                   if (adminMode) ...[
                                                     Container(
+                                                      key: ValueKey('list_badge_${hymn.collection}_${hymn.id}_${hymn.reviewedAt}'),
                                                       padding:
                                                           const EdgeInsets.symmetric(
                                                             horizontal: 8,
