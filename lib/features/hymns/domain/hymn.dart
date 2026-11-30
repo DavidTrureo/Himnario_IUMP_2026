@@ -1421,9 +1421,9 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     }
     
     try {
-      await firestore.collection(collection).doc(id.toString()).update({
+      await firestore.collection(collection).doc(id.toString()).set({
         'reviewedAt': nowIso,
-      });
+      }, SetOptions(merge: true));
       ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
     } catch (e) {
       ref.read(databaseStatusProvider.notifier).setStatus('Offline: $e');

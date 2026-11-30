@@ -1654,14 +1654,17 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                             itemBuilder: (context, index) {
                               final currentHymn = _sortedHymns[index];
                               final pageScrollController = _scrollControllerForIndex(index);
-                              return _buildHymnPage(
-                                context,
-                                currentHymn,
-                                index,
-                                pageScrollController,
-                                fontSize,
-                                isDark,
-                                theme,
+                              return KeyedSubtree(
+                                key: ValueKey('hymn_page_${currentHymn.collection}_${currentHymn.id}_${currentHymn.reviewedAt}'),
+                                child: _buildHymnPage(
+                                  context,
+                                  currentHymn,
+                                  index,
+                                  pageScrollController,
+                                  fontSize,
+                                  isDark,
+                                  theme,
+                                ),
                               );
                             },
                           ),
@@ -3255,23 +3258,36 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
             padding: EdgeInsets.only(bottom: _viewMode == 'partitura' ? 8 : 12),
             child: InkWell(
               borderRadius: BorderRadius.circular(20),
-              onTap: () {
+              onTap: () async {
                 final newStatus = !hymn.isReviewed;
-                ref.read(hymnsProvider(hymn.collection).notifier).setHymnReviewed(hymn.id, isReviewed: newStatus);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      newStatus
-                          ? '✓ Canto marcado como Revisado y Listo hoy'
-                          : 'Estado de revisión removido',
-                      style: GoogleFonts.nunito(),
+                setState(() {
+                  final currentIdx = _currentIndex;
+                  if (currentIdx != null && currentIdx < _sortedHymns.length) {
+                    _sortedHymns[currentIdx] = _sortedHymns[currentIdx].copyWith(
+                      reviewedAt: newStatus ? DateTime.now().toIso8601String() : null,
+                      clearReviewedAt: !newStatus,
+                    );
+                  }
+                });
+                await ref.read(hymnsProvider(hymn.collection).notifier).setHymnReviewed(hymn.id, isReviewed: newStatus);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        newStatus
+                            ? '✓ Canto marcado como Revisado y Listo para todos los administradores'
+                            : 'Estado de revisión removido',
+                        style: GoogleFonts.nunito(),
+                      ),
+                      behavior: SnackBarBehavior.floating,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    behavior: SnackBarBehavior.floating,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                );
+                  );
+                }
               },
               child: Container(
+                key: ValueKey('hymn_badge_${hymn.collection}_${hymn.id}_${hymn.reviewedAt}'),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                 decoration: BoxDecoration(
                   color: hymn.isReviewed
