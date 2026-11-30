@@ -3,6 +3,7 @@ import 'dart:ui' as dart_ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -163,6 +164,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     final reviewedCount = allHymns.where((h) => h.isReviewed).length;
     final pendingCount = allHymns.length - reviewedCount;
     final reviewProgress = allHymns.isNotEmpty ? (reviewedCount / allHymns.length) : 0.0;
+    final davidReviewedCount = allHymns.where((h) => h.isReviewed && h.reviewedBy?.toLowerCase() == 'david').length;
+    final mariaPazReviewedCount = allHymns.where((h) => h.isReviewed && (h.reviewedBy?.toLowerCase().contains('maría') == true || h.reviewedBy?.toLowerCase().contains('maria') == true)).length;
 
     // Métricas de Almacenamiento y Formatos
     final cloudStorageAudios = allHymns.where((h) => h.audioUrl.isNotEmpty && !h.audioUrl.contains('youtube') && !h.audioUrl.contains('youtu.be')).length;
@@ -337,6 +340,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                             pendingCount: pendingCount,
                             totalCount: allHymns.length,
                             progress: reviewProgress,
+                            davidCount: davidReviewedCount,
+                            mariaPazCount: mariaPazReviewedCount,
                           ),
                           const SizedBox(height: 22),
 
@@ -419,7 +424,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   }
 }
 
-class _AdminHeaderCard extends StatelessWidget {
+class _AdminHeaderCard extends ConsumerWidget {
   final bool isDark;
   final String appVersion;
 
@@ -429,7 +434,19 @@ class _AdminHeaderCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeAdminName = ref.watch(currentAdminNameProvider) ?? 'Administrador';
+    final currentUser = Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser : null;
+    final isDavid = activeAdminName == 'David';
+    final isMariaPaz = activeAdminName == 'María Paz';
+    final accentColor = isDavid
+        ? const Color(0xFF2563EB)
+        : (isMariaPaz ? const Color(0xFF9333EA) : const Color(0xFFF59E0B));
+    final role = isDavid
+        ? 'Administrador General'
+        : (isMariaPaz ? 'Administradora / Auditora' : 'Administrador Oficial');
+    final email = currentUser?.email ?? (isDavid ? 'david@himnario.com' : (isMariaPaz ? 'mariapaz@himnario.com' : 'admin@himnario.com'));
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -442,12 +459,12 @@ class _AdminHeaderCard extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+          color: accentColor.withValues(alpha: 0.35),
           width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFF59E0B).withValues(alpha: 0.08),
+            color: accentColor.withValues(alpha: 0.08),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
@@ -458,12 +475,14 @@ class _AdminHeaderCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
+              color: accentColor.withValues(alpha: 0.16),
               shape: BoxShape.circle,
             ),
-            child: const Icon(
-              Icons.admin_panel_settings_rounded,
-              color: Color(0xFFF59E0B),
+            child: Icon(
+              isDavid
+                  ? Icons.admin_panel_settings_rounded
+                  : (isMariaPaz ? Icons.verified_user_rounded : Icons.shield_rounded),
+              color: accentColor,
               size: 32,
             ),
           ),
@@ -475,7 +494,7 @@ class _AdminHeaderCard extends StatelessWidget {
                 Row(
                   children: [
                     Text(
-                      'Administrador Oficial',
+                      activeAdminName,
                       style: GoogleFonts.outfit(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
@@ -503,9 +522,18 @@ class _AdminHeaderCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'admin@himnario.com',
+                  role,
                   style: GoogleFonts.nunito(
-                    fontSize: 13.5,
+                    fontSize: 13,
+                    color: accentColor,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  email,
+                  style: GoogleFonts.nunito(
+                    fontSize: 12,
                     color: isDark ? Colors.white70 : Colors.black54,
                     fontWeight: FontWeight.w600,
                   ),
@@ -514,7 +542,7 @@ class _AdminHeaderCard extends StatelessWidget {
                 Text(
                   'Versión de la app: $appVersion',
                   style: GoogleFonts.nunito(
-                    fontSize: 12,
+                    fontSize: 11,
                     color: isDark ? Colors.white54 : Colors.black45,
                   ),
                 ),
@@ -1384,6 +1412,8 @@ class _AuditProgressSection extends StatelessWidget {
   final int pendingCount;
   final int totalCount;
   final double progress;
+  final int davidCount;
+  final int mariaPazCount;
 
   const _AuditProgressSection({
     required this.isDark,
@@ -1391,6 +1421,8 @@ class _AuditProgressSection extends StatelessWidget {
     required this.pendingCount,
     required this.totalCount,
     required this.progress,
+    required this.davidCount,
+    required this.mariaPazCount,
   });
 
   @override
@@ -1549,6 +1581,87 @@ class _AuditProgressSection extends StatelessWidget {
               ),
             ],
           ),
+          if (davidCount > 0 || mariaPazCount > 0) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.05),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 13,
+                          backgroundColor: const Color(0xFF2563EB).withValues(alpha: 0.2),
+                          child: const Icon(Icons.person_rounded, size: 14, color: Color(0xFF2563EB)),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'David',
+                                style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                              Text(
+                                '$davidCount cantos',
+                                style: GoogleFonts.nunito(
+                                  fontSize: 11,
+                                  color: const Color(0xFF2563EB),
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(height: 28, width: 1, color: isDark ? Colors.white12 : Colors.black12),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 13,
+                          backgroundColor: const Color(0xFF9333EA).withValues(alpha: 0.2),
+                          child: const Icon(Icons.verified_user_rounded, size: 14, color: Color(0xFF9333EA)),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'María Paz',
+                                style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                              Text(
+                                '$mariaPazCount cantos',
+                                style: GoogleFonts.nunito(
+                                  fontSize: 11,
+                                  color: const Color(0xFF9333EA),
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

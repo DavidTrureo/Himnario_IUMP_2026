@@ -129,26 +129,28 @@ void main() {
       SharedPreferences.setMockInitialValues({});
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: FeatureGuideScreen(isOnboarding: false),
+        const ProviderScope(
+          child: MaterialApp(
+            home: FeatureGuideScreen(isOnboarding: false),
+          ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Más de 2.900 cantos siempre contigo'), findsOneWidget);
+      expect(find.text('Más de 2.990 cantos siempre contigo'), findsOneWidget);
       expect(find.text('Cerrar'), findsOneWidget);
 
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
-      expect(find.text('Desliza y fija el canto en pantalla'), findsOneWidget);
+      expect(find.text('Lectura fluida y Modo Atril'), findsOneWidget);
 
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
-      expect(find.text('Acordes, tono ajustable y partituras'), findsOneWidget);
+      expect(find.text('Partituras HD, Acordes y Diagramas'), findsOneWidget);
 
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
-      expect(find.text('Hermoso diseño PDF: con o sin acordes'), findsOneWidget);
+      expect(find.text('Partituras y PDF en Formato Carta'), findsOneWidget);
 
       await tester.tap(find.text('Cerrar'));
       await tester.pumpAndSettle();
