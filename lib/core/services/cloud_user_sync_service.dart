@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,12 +59,14 @@ class CloudUserSyncService {
 
   /// Obtiene el ID único de sincronización (UID de usuario autenticado o ID de dispositivo local)
   static String? get currentSyncUid {
+    if (Firebase.apps.isEmpty) return null;
     final user = FirebaseAuth.instance.currentUser;
     return user?.uid;
   }
 
   /// Inicializa la sincronización cuando la app arranca o cuando cambia el estado de autenticación
   static void initialize(dynamic ref) {
+    if (Firebase.apps.isEmpty) return;
     FirebaseAuth.instance.authStateChanges().listen((user) {
       if (user != null) {
         debugPrint('>>> [CloudSync] Usuario conectado (${user.email} · ${user.uid}). Sincronizando datos...');

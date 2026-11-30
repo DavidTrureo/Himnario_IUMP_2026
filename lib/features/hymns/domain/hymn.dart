@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../core/services/local_hymn_storage_service.dart';
 import '../../../core/services/suggestion_tracking_service.dart';
@@ -22,6 +23,9 @@ class Hymn {
   final List<String> sheetMusicUrls;
   final bool isLocalOnly;
   final String? reviewedAt;
+  final String? reviewedBy;
+  final String? lastEditedBy;
+  final String? lastEditedAt;
   final String normalizedTitle;
   final String normalizedSearchableText;
 
@@ -38,6 +42,9 @@ class Hymn {
     this.sheetMusicUrls = const [],
     this.isLocalOnly = false,
     this.reviewedAt,
+    this.reviewedBy,
+    this.lastEditedBy,
+    this.lastEditedAt,
   })  : normalizedTitle = normalizeString(title),
         normalizedSearchableText = normalizeString('$id $title $lyrics');
 
@@ -128,6 +135,9 @@ class Hymn {
       category: json['category'] as String? ?? '',
       sheetMusicUrls: (json['sheetMusicUrls'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
       reviewedAt: json['reviewedAt'] as String?,
+      reviewedBy: json['reviewedBy'] as String?,
+      lastEditedBy: json['lastEditedBy'] as String?,
+      lastEditedAt: json['lastEditedAt'] as String?,
     );
   }
 
@@ -144,6 +154,9 @@ class Hymn {
       'sheetMusicUrls': sheetMusicUrls,
       'category': category,
       'reviewedAt': reviewedAt,
+      'reviewedBy': reviewedBy,
+      'lastEditedBy': lastEditedBy,
+      'lastEditedAt': lastEditedAt,
     };
   }
 
@@ -158,7 +171,11 @@ class Hymn {
     List<String>? sheetMusicUrls,
     bool? isLocalOnly,
     String? reviewedAt,
+    String? reviewedBy,
     bool clearReviewedAt = false,
+    bool clearReviewedBy = false,
+    String? lastEditedBy,
+    String? lastEditedAt,
   }) {
     return Hymn(
       id: id,
@@ -173,6 +190,9 @@ class Hymn {
       sheetMusicUrls: sheetMusicUrls ?? this.sheetMusicUrls,
       isLocalOnly: isLocalOnly ?? this.isLocalOnly,
       reviewedAt: clearReviewedAt ? null : (reviewedAt ?? this.reviewedAt),
+      reviewedBy: (clearReviewedAt || clearReviewedBy) ? null : (reviewedBy ?? this.reviewedBy),
+      lastEditedBy: lastEditedBy ?? this.lastEditedBy,
+      lastEditedAt: lastEditedAt ?? this.lastEditedAt,
     );
   }
 
@@ -1083,9 +1103,57 @@ class Hymn {
   }
 }
 
+// Notifier para el nombre del Administrador activo ('David', 'María Paz', 'Admin')
+class CurrentAdminNameNotifier extends Notifier<String?> {
+  static const _namePrefsKey = 'admin_active_name';
+
+  @override
+  String? build() {
+    _loadAdminName();
+    return null;
+  }
+
+  Future<void> _loadAdminName() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedName = prefs.getString(_namePrefsKey);
+    final currentUser = Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser : null;
+    Future.microtask(() {
+      if (savedName != null && savedName.isNotEmpty) {
+        state = savedName;
+      } else if (currentUser?.displayName != null && currentUser!.displayName!.isNotEmpty) {
+        state = currentUser.displayName;
+      } else if (currentUser != null) {
+        if (currentUser.email == 'david@himnario.com') state = 'David';
+        else if (currentUser.email == 'mariapaz@himnario.com') state = 'María Paz';
+        else state = 'Admin';
+      }
+    });
+  }
+
+  Future<void> setName(String? name) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (name != null) {
+      await prefs.setString(_namePrefsKey, name);
+    } else {
+      await prefs.remove(_namePrefsKey);
+    }
+    state = name;
+  }
+}
+
+final currentAdminNameProvider = NotifierProvider<CurrentAdminNameNotifier, String?>(() {
+  return CurrentAdminNameNotifier();
+});
+
 // Notifier para el modo Administrador
 class AdminModeNotifier extends Notifier<bool> {
   static const _prefsKey = 'admin_mode_active';
+  static const _allowedAdminEmails = [
+    'admin@himnario.com',
+    'david@himnario.com',
+    'mariapaz@himnario.com',
+    'revisores@himnario.com',
+  ];
 
   @override
   bool build() {
@@ -1096,30 +1164,68 @@ class AdminModeNotifier extends Notifier<bool> {
   Future<void> _loadAdminMode() async {
     final prefs = await SharedPreferences.getInstance();
     final isActive = prefs.getBool(_prefsKey) ?? false;
-    final currentUser = FirebaseAuth.instance.currentUser;
+    final currentUser = Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser : null;
     Future.microtask(() {
-      state = isActive && currentUser != null && currentUser.email == 'admin@himnario.com';
+      state = isActive && currentUser != null && _allowedAdminEmails.contains(currentUser.email);
     });
   }
 
+  /// Inicio de sesión general o legado
   Future<bool> verifyAndActivate(String password) async {
-    if (password == 'himnario2026') {
-      try {
-        // Iniciar sesión en Firebase con el correo admin oficial
-        await FirebaseAuth.instance.signInWithEmailAndPassword(
-          email: 'admin@himnario.com',
-          password: password,
-        );
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(_prefsKey, true);
-        state = true;
-        return true;
-      } catch (e) {
-        debugPrint('>>> Error al iniciar sesión en Firebase: $e');
-        return false;
-      }
+    final clean = password.trim();
+    if (clean == '1946' || clean == 'vito1946') {
+      return verifyAndActivateProfile(profileId: 'david', pinOrPassword: clean);
+    } else if (clean == '0502' || clean == 'mila0502') {
+      return verifyAndActivateProfile(profileId: 'mariapaz', pinOrPassword: clean);
+    } else if (clean == 'himnario2026') {
+      return verifyAndActivateProfile(profileId: 'admin', pinOrPassword: clean);
     }
     return false;
+  }
+
+  /// Inicio de sesión específico por perfil con PIN o Contraseña
+  Future<bool> verifyAndActivateProfile({
+    required String profileId,
+    required String pinOrPassword,
+  }) async {
+    final input = pinOrPassword.trim();
+    String email;
+    String authPassword;
+    String adminName;
+
+    if (profileId == 'david') {
+      if (input != '1946' && input != 'vito1946') return false;
+      email = 'david@himnario.com';
+      authPassword = 'vito1946';
+      adminName = 'David';
+    } else if (profileId == 'mariapaz') {
+      if (input != '0502' && input != 'mila0502') return false;
+      email = 'mariapaz@himnario.com';
+      authPassword = 'mila0502';
+      adminName = 'María Paz';
+    } else if (profileId == 'admin') {
+      if (input != 'himnario2026') return false;
+      email = 'admin@himnario.com';
+      authPassword = 'himnario2026';
+      adminName = 'Administrador General';
+    } else {
+      return false;
+    }
+
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: authPassword,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsKey, true);
+      ref.read(currentAdminNameProvider.notifier).setName(adminName);
+      state = true;
+      return true;
+    } catch (e) {
+      debugPrint('>>> Error al iniciar sesión en Firebase para perfil $profileId: $e');
+      return false;
+    }
   }
 
   Future<void> deactivate() async {
@@ -1128,6 +1234,7 @@ class AdminModeNotifier extends Notifier<bool> {
     } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_prefsKey, false);
+    ref.read(currentAdminNameProvider.notifier).setName(null);
     state = false;
   }
 }
@@ -1314,7 +1421,10 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     String? category,
     List<String>? sheetMusicUrls,
     String? reviewedAt,
+    String? reviewedBy,
     bool clearReviewedAt = false,
+    bool clearReviewedBy = false,
+    String? lastEditedBy,
   }) async {
     final firestore = FirebaseFirestore.instance;
     final formattedLyrics = Hymn.formatLyricsForSaving(lyrics, collection);
@@ -1334,6 +1444,20 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       final existing = state.value!.where((h) => h.id == id).firstOrNull;
       resolvedReviewedAt = existing?.reviewedAt;
     }
+
+    String? resolvedReviewedBy;
+    if (clearReviewedAt || clearReviewedBy) {
+      resolvedReviewedBy = null;
+    } else if (reviewedBy != null) {
+      resolvedReviewedBy = reviewedBy;
+    } else if (!isNew && state.hasValue) {
+      final existing = state.value!.where((h) => h.id == id).firstOrNull;
+      resolvedReviewedBy = existing?.reviewedBy;
+    }
+
+    final activeAdmin = ref.read(currentAdminNameProvider) ?? 'Admin';
+    final resolvedLastEditedBy = lastEditedBy ?? activeAdmin;
+    final resolvedLastEditedAt = DateTime.now().toIso8601String();
 
     final List<String> resolvedSheetMusicUrls;
     if (sheetMusicUrls != null) {
@@ -1358,6 +1482,9 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       'category': category ?? '',
       'sheetMusicUrls': resolvedSheetMusicUrls,
       'reviewedAt': resolvedReviewedAt,
+      'reviewedBy': resolvedReviewedBy,
+      'lastEditedBy': resolvedLastEditedBy,
+      'lastEditedAt': resolvedLastEditedAt,
     };
     
     // Actualización optimista inmediata en memoria (0 ms)
@@ -1373,6 +1500,9 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       category: category ?? '',
       sheetMusicUrls: resolvedSheetMusicUrls,
       reviewedAt: resolvedReviewedAt,
+      reviewedBy: resolvedReviewedBy,
+      lastEditedBy: resolvedLastEditedBy,
+      lastEditedAt: resolvedLastEditedAt,
     );
 
     if (state.hasValue) {
@@ -1400,9 +1530,10 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     }
   }
 
-  /// Alterna o establece el estado de revisión de un canto con timestamp exacto
-  Future<void> setHymnReviewed(int id, {required bool isReviewed}) async {
+  /// Alterna o establece el estado de revisión de un canto con timestamp y auditor exacto
+  Future<void> setHymnReviewed(int id, {required bool isReviewed, String? adminName}) async {
     final nowIso = isReviewed ? DateTime.now().toIso8601String() : null;
+    final reviewer = isReviewed ? (adminName ?? (ref.read(currentAdminNameProvider) ?? 'Admin')) : null;
     final firestore = FirebaseFirestore.instance;
     
     // Actualización optimista inmediata en memoria (0 ms)
@@ -1413,7 +1544,9 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
         final oldHymn = currentList[index];
         final newHymn = oldHymn.copyWith(
           reviewedAt: nowIso,
+          reviewedBy: reviewer,
           clearReviewedAt: !isReviewed,
+          clearReviewedBy: !isReviewed,
         );
         currentList[index] = newHymn;
         state = AsyncValue.data(currentList);
@@ -1423,6 +1556,7 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     try {
       await firestore.collection(collection).doc(id.toString()).set({
         'reviewedAt': nowIso,
+        'reviewedBy': reviewer,
       }, SetOptions(merge: true));
       ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
     } catch (e) {

@@ -4,7 +4,14 @@ service cloud.firestore {
 
     // ── Función para validar que el usuario sea el Administrador Oficial ──
     function isAdmin() {
-      return request.auth != null && request.auth.token.email == 'admin@himnario.com';
+      return request.auth != null && (
+        request.auth.token.email in [
+          'admin@himnario.com',
+          'david@himnario.com',
+          'mariapaz@himnario.com',
+          'revisores@himnario.com'
+        ]
+      );
     }
 
     // ── Setlists (locales, solo compatibilidad migración) ──────────────────

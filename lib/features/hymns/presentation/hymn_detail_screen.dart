@@ -1386,12 +1386,17 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                       break;
                     case 'toggle_review':
                       final newStatus = !hymn.isReviewed;
-                      ref.read(hymnsProvider(hymn.collection).notifier).setHymnReviewed(hymn.id, isReviewed: newStatus);
+                      final activeAdmin = ref.read(currentAdminNameProvider) ?? 'Admin';
+                      ref.read(hymnsProvider(hymn.collection).notifier).setHymnReviewed(
+                        hymn.id,
+                        isReviewed: newStatus,
+                        adminName: activeAdmin,
+                      );
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
                             newStatus
-                                ? '✓ Canto marcado como Revisado y Listo hoy'
+                                ? '✓ Canto firmado como Revisado por $activeAdmin'
                                 : 'Estado de revisión removido',
                             style: GoogleFonts.nunito(),
                           ),
@@ -3260,23 +3265,30 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
               borderRadius: BorderRadius.circular(20),
               onTap: () async {
                 final newStatus = !hymn.isReviewed;
+                final activeAdmin = ref.read(currentAdminNameProvider) ?? 'Admin';
                 setState(() {
                   final currentIdx = _currentIndex;
                   if (currentIdx != null && currentIdx < _sortedHymns.length) {
                     _sortedHymns[currentIdx] = _sortedHymns[currentIdx].copyWith(
                       reviewedAt: newStatus ? DateTime.now().toIso8601String() : null,
+                      reviewedBy: newStatus ? activeAdmin : null,
                       clearReviewedAt: !newStatus,
+                      clearReviewedBy: !newStatus,
                     );
                   }
                 });
-                await ref.read(hymnsProvider(hymn.collection).notifier).setHymnReviewed(hymn.id, isReviewed: newStatus);
+                await ref.read(hymnsProvider(hymn.collection).notifier).setHymnReviewed(
+                  hymn.id,
+                  isReviewed: newStatus,
+                  adminName: activeAdmin,
+                );
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).hideCurrentSnackBar();
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
                         newStatus
-                            ? '✓ Canto marcado como Revisado y Listo para todos los administradores'
+                            ? '✓ Canto firmado como Revisado por $activeAdmin'
                             : 'Estado de revisión removido',
                         style: GoogleFonts.nunito(),
                       ),
@@ -3287,7 +3299,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                 }
               },
               child: Container(
-                key: ValueKey('hymn_badge_${hymn.collection}_${hymn.id}_${hymn.reviewedAt}'),
+                key: ValueKey('hymn_badge_${hymn.collection}_${hymn.id}_${hymn.reviewedAt}_${hymn.reviewedBy}'),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                 decoration: BoxDecoration(
                   color: hymn.isReviewed
@@ -3312,8 +3324,8 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                     const SizedBox(width: 6),
                     Text(
                       hymn.isReviewed
-                          ? '✓ Revisado y Listo: ${hymn.formattedReviewedDate ?? "Hoy"}'
-                          : 'Pendiente de Revisión (Toca para marcar)',
+                          ? '✓ Revisado por ${hymn.reviewedBy ?? "Admin"}: ${hymn.formattedReviewedDate ?? "Hoy"}'
+                          : 'Pendiente de Revisión (Toca para firmar como ${ref.watch(currentAdminNameProvider) ?? "Admin"})',
                       style: GoogleFonts.outfit(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -4419,9 +4431,22 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Text(
-                      'Editar Himno ${hymn.id}',
-                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Editar Himno ${hymn.id}',
+                          style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          'Editor activo: ${ref.watch(currentAdminNameProvider) ?? "Administrador"}',
+                          style: GoogleFonts.nunito(
+                            fontSize: 12,
+                            color: isDark ? Colors.amber.shade300 : Colors.amber.shade800,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   IconButton(
@@ -4995,6 +5020,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
 
                       // Ejecutar la actualización en Riverpod después de que la navegación se complete
                       Future.delayed(const Duration(milliseconds: 100), () {
+                        final activeAdmin = ref.read(currentAdminNameProvider) ?? 'Admin';
                         if (isMoving) {
                           ref.read(hymnsProvider(hymn.collection).notifier).moveHymnTo(
                             hymn.copyWith(
@@ -5007,6 +5033,10 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                               category: selectedCategory,
                               reviewedAt: finalReviewedAt,
                               clearReviewedAt: shouldClearReviewedAt,
+                              reviewedBy: finalReviewedAt != null ? (hymn.reviewedBy ?? activeAdmin) : null,
+                              clearReviewedBy: shouldClearReviewedAt,
+                              lastEditedBy: activeAdmin,
+                              lastEditedAt: DateTime.now().toIso8601String(),
                             ),
                             selectedCollection,
                           );
@@ -5024,6 +5054,9 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                             sheetMusicUrls: hymn.sheetMusicUrls,
                             reviewedAt: finalReviewedAt,
                             clearReviewedAt: shouldClearReviewedAt,
+                            reviewedBy: finalReviewedAt != null ? (hymn.reviewedBy ?? activeAdmin) : null,
+                            clearReviewedBy: shouldClearReviewedAt,
+                            lastEditedBy: activeAdmin,
                           );
                         }
 

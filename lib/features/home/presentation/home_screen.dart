@@ -57,7 +57,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      CloudUserSyncService.initialize(ref);
+      if (Firebase.apps.isNotEmpty) {
+        CloudUserSyncService.initialize(ref);
+      }
     });
   }
 
@@ -247,7 +249,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 const Icon(Icons.shield_rounded, color: Colors.amber, size: 15),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Admin',
+                                  ref.watch(currentAdminNameProvider) ?? 'Admin',
                                   style: GoogleFonts.outfit(
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
@@ -623,27 +625,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _showAdminPasswordPrompt(BuildContext context, WidgetRef ref) {
     final adminMode = ref.read(adminModeProvider);
+    final activeAdminName = ref.read(currentAdminNameProvider) ?? 'Administrador';
     if (adminMode) {
       showDialog(
         context: context,
         builder: (context) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: Text(
-              'Modo Administrador',
-              style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            title: Row(
+              children: [
+                const Icon(Icons.shield_rounded, color: Colors.amber, size: 24),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Sesión Activa: $activeAdminName',
+                    style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 18),
+                  ),
+                ),
+              ],
             ),
             content: Text(
-              '¿Deseas desactivar el modo de administración en este dispositivo?',
+              'Actualmente tienes sesión iniciada como $activeAdminName.\n\n¿Deseas cerrar sesión para cambiar de perfil de administración o continuar trabajando?',
               style: GoogleFonts.nunito(fontSize: 15),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: Text('Cancelar', style: GoogleFonts.nunito()),
+                child: Text('Continuar', style: GoogleFonts.nunito()),
               ),
-              ElevatedButton(
+              ElevatedButton.icon(
+                icon: const Icon(Icons.logout_rounded, size: 16),
                 style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFEF4444),
+                  foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 onPressed: () async {
@@ -652,13 +668,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Modo Administrador desactivado', style: GoogleFonts.nunito()),
+                      content: Text('Sesión de administrador cerrada', style: GoogleFonts.nunito()),
                       behavior: SnackBarBehavior.floating,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                   );
                 },
-                child: Text('Desactivar', style: GoogleFonts.nunito(fontWeight: FontWeight.bold)),
+                label: Text('Cerrar Sesión', style: GoogleFonts.nunito(fontWeight: FontWeight.bold)),
               ),
             ],
           );
@@ -667,88 +683,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
 
-    final passwordController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
     showDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          title: Text(
-            'Activar Modo Administrador',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
-          ),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Ingresa la contraseña de superusuario para habilitar la edición de himnos.',
-                  style: GoogleFonts.nunito(color: Colors.grey, fontSize: 14),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: passwordController,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: 'Contraseña de Acceso',
-                    labelStyle: GoogleFonts.nunito(),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) return 'Ingresa una contraseña';
-                    return null;
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text('Cancelar', style: GoogleFonts.nunito()),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: () async {
-                if (formKey.currentState!.validate()) {
-                  final success = await ref
-                      .read(adminModeProvider.notifier)
-                      .verifyAndActivate(passwordController.text);
-                  
-                  if (!context.mounted) return;
-                  Navigator.pop(context);
-                  
-                  if (success) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('¡Modo Administrador activado con éxito!', style: GoogleFonts.nunito()),
-                        behavior: SnackBarBehavior.floating,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        backgroundColor: const Color(0xFF10B981),
-                      ),
-                    );
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Contraseña incorrecta', style: GoogleFonts.nunito()),
-                        behavior: SnackBarBehavior.floating,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        backgroundColor: const Color(0xFFEF4444),
-                      ),
-                    );
-                  }
-                }
-              },
-              child: Text('Activar', style: GoogleFonts.nunito(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        );
-      },
+      builder: (context) => const _AdminLoginDialog(),
     );
   }
 
@@ -903,6 +840,396 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+class _AdminLoginDialog extends ConsumerStatefulWidget {
+  const _AdminLoginDialog();
+
+  @override
+  ConsumerState<_AdminLoginDialog> createState() => _AdminLoginDialogState();
+}
+
+class _AdminLoginDialogState extends ConsumerState<_AdminLoginDialog> {
+  String? _selectedProfileId; // 'david', 'mariapaz', 'master'
+  final _inputController = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  bool _isLoading = false;
+  String? _errorMessage;
+  bool _obscureText = true;
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_formKey.currentState != null && !_formKey.currentState!.validate()) return;
+    
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    final input = _inputController.text.trim();
+    bool success = false;
+    String profileName = '';
+
+    if (_selectedProfileId == 'david') {
+      profileName = 'David';
+      success = await ref.read(adminModeProvider.notifier).verifyAndActivateProfile(
+        profileId: 'david',
+        pinOrPassword: input,
+      );
+    } else if (_selectedProfileId == 'mariapaz') {
+      profileName = 'María Paz';
+      success = await ref.read(adminModeProvider.notifier).verifyAndActivateProfile(
+        profileId: 'mariapaz',
+        pinOrPassword: input,
+      );
+    } else {
+      profileName = 'Administrador General';
+      success = await ref.read(adminModeProvider.notifier).verifyAndActivate(input);
+    }
+
+    if (!mounted) return;
+
+    if (success) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.white),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '¡Bienvenido(a), $profileName! Sesión de administración activa.',
+                  style: GoogleFonts.nunito(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          backgroundColor: const Color(0xFF10B981),
+        ),
+      );
+    } else {
+      setState(() {
+        _isLoading = false;
+        _errorMessage = _selectedProfileId == 'master'
+            ? 'Contraseña maestra incorrecta.'
+            : 'PIN o contraseña incorrecta para $profileName.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      title: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.amber.withValues(alpha: isDark ? 0.2 : 0.15),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.shield_rounded, color: Colors.amber, size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _selectedProfileId == null
+                      ? 'Acceso Administrador'
+                      : (_selectedProfileId == 'david'
+                          ? 'Perfil: David'
+                          : (_selectedProfileId == 'mariapaz'
+                              ? 'Perfil: María Paz'
+                              : 'Contraseña Maestra')),
+                  style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 18),
+                ),
+                Text(
+                  _selectedProfileId == null
+                      ? 'Selecciona tu cuenta de auditoría'
+                      : 'Ingresa tu clave de acceso',
+                  style: GoogleFonts.nunito(
+                    fontSize: 12,
+                    color: isDark ? Colors.white60 : Colors.grey[600],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      content: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 250),
+        child: _selectedProfileId == null
+            ? _buildProfileSelector(isDark, theme)
+            : _buildPinInputForm(isDark, theme),
+      ),
+    );
+  }
+
+  Widget _buildProfileSelector(bool isDark, ThemeData theme) {
+    return Column(
+      key: const ValueKey('selector_step'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 12),
+        // Perfil David
+        _buildProfileTile(
+          name: 'David',
+          role: 'Administrador General',
+          icon: Icons.security_rounded,
+          accentColor: const Color(0xFF2563EB),
+          isDark: isDark,
+          onTap: () {
+            setState(() {
+              _selectedProfileId = 'david';
+              _errorMessage = null;
+              _inputController.clear();
+            });
+          },
+        ),
+        const SizedBox(height: 12),
+        // Perfil María Paz
+        _buildProfileTile(
+          name: 'María Paz',
+          role: 'Administradora / Auditora',
+          icon: Icons.verified_user_rounded,
+          accentColor: const Color(0xFF9333EA),
+          isDark: isDark,
+          onTap: () {
+            setState(() {
+              _selectedProfileId = 'mariapaz';
+              _errorMessage = null;
+              _inputController.clear();
+            });
+          },
+        ),
+        const SizedBox(height: 16),
+        // Opción contraseña general
+        TextButton.icon(
+          onPressed: () {
+            setState(() {
+              _selectedProfileId = 'master';
+              _errorMessage = null;
+              _inputController.clear();
+            });
+          },
+          icon: const Icon(Icons.key_rounded, size: 16),
+          label: Text(
+            'Ingresar con contraseña general',
+            style: GoogleFonts.nunito(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text('Cancelar', style: GoogleFonts.nunito()),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProfileTile({
+    required String name,
+    required String role,
+    required IconData icon,
+    required Color accentColor,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: accentColor.withValues(alpha: isDark ? 0.12 : 0.08),
+          border: Border.all(
+            color: accentColor.withValues(alpha: isDark ? 0.35 : 0.25),
+            width: 1.2,
+          ),
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: accentColor.withValues(alpha: isDark ? 0.25 : 0.2),
+              child: Icon(icon, color: accentColor, size: 22),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: GoogleFonts.outfit(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                  Text(
+                    role,
+                    style: GoogleFonts.nunito(
+                      fontSize: 12,
+                      color: isDark ? Colors.white60 : Colors.grey[600],
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: accentColor),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPinInputForm(bool isDark, ThemeData theme) {
+    final isDavid = _selectedProfileId == 'david';
+    final isMariaPaz = _selectedProfileId == 'mariapaz';
+    final profileColor = isDavid
+        ? const Color(0xFF2563EB)
+        : (isMariaPaz ? const Color(0xFF9333EA) : Colors.amber.shade800);
+
+    return Form(
+      key: _formKey,
+      child: Column(
+        key: const ValueKey('input_step'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 12),
+          Text(
+            isDavid
+                ? 'Ingresa tu PIN (1946) o tu contraseña de administrador:'
+                : (isMariaPaz
+                    ? 'Ingresa tu PIN (0502) o tu contraseña de auditora:'
+                    : 'Ingresa la contraseña maestra:'),
+            style: GoogleFonts.nunito(
+              fontSize: 14,
+              color: isDark ? Colors.white70 : Colors.grey[700],
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _inputController,
+            obscureText: _obscureText,
+            autofocus: true,
+            keyboardType: (_selectedProfileId != 'master') ? TextInputType.text : TextInputType.text,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: (_selectedProfileId != 'master') ? 'PIN o Contraseña' : 'Contraseña',
+              labelStyle: GoogleFonts.nunito(),
+              prefixIcon: Icon(Icons.lock_outline_rounded, color: profileColor),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscureText ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+                onPressed: () => setState(() => _obscureText = !_obscureText),
+              ),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: profileColor, width: 2),
+              ),
+            ),
+            validator: (v) => (v == null || v.trim().isEmpty) ? 'Ingresa tu clave' : null,
+          ),
+          if (_errorMessage != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.3)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline_rounded, color: Color(0xFFEF4444), size: 16),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _errorMessage!,
+                      style: GoogleFonts.nunito(
+                        color: const Color(0xFFEF4444),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: _isLoading
+                    ? null
+                    : () {
+                        setState(() {
+                          _selectedProfileId = null;
+                          _errorMessage = null;
+                          _inputController.clear();
+                        });
+                      },
+                child: Text('Volver', style: GoogleFonts.nunito()),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: profileColor,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                ),
+                onPressed: _isLoading ? null : _submit,
+                child: _isLoading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : Text(
+                        'Ingresar',
+                        style: GoogleFonts.nunito(fontWeight: FontWeight.bold),
+                      ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

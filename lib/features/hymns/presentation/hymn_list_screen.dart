@@ -562,6 +562,10 @@ final filteredHymnsProvider = Provider.family<AsyncValue<List<Hymn>>, bool>((
         result = result.where((hymn) => !hymn.isReviewed).toList();
       } else if (adminReviewFilter == 'reviewed') {
         result = result.where((hymn) => hymn.isReviewed).toList();
+      } else if (adminReviewFilter == 'david') {
+        result = result.where((hymn) => hymn.isReviewed && (hymn.reviewedBy?.toLowerCase() == 'david')).toList();
+      } else if (adminReviewFilter == 'mariapaz') {
+        result = result.where((hymn) => hymn.isReviewed && (hymn.reviewedBy?.toLowerCase().contains('maría') == true || hymn.reviewedBy?.toLowerCase().contains('maria') == true)).toList();
       }
     }
 
@@ -2568,9 +2572,11 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                                           ),
                                                           Text(
                                                             hymn.isReviewed
-                                                                ? (hymn.formattedReviewedDate != null
-                                                                    ? 'Revisado (${hymn.formattedReviewedDate})'
-                                                                    : 'Revisado')
+                                                                ? (hymn.reviewedBy != null
+                                                                    ? 'Revisado (${hymn.reviewedBy} • ${hymn.formattedReviewedDate ?? "Hoy"})'
+                                                                    : (hymn.formattedReviewedDate != null
+                                                                        ? 'Revisado (${hymn.formattedReviewedDate})'
+                                                                        : 'Revisado'))
                                                                 : 'Pendiente',
                                                             style: GoogleFonts.nunito(
                                                               fontSize: 10,
@@ -3494,6 +3500,76 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   onSelected: (val) {
                     ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'reviewed' : 'all');
+                    _resetScrollToTop();
+                  },
+                ),
+              ),
+              // Filtro: Revisados por David
+              Padding(
+                padding: const EdgeInsets.only(right: 8.0),
+                child: FilterChip(
+                  avatar: Icon(
+                    Icons.person_rounded,
+                    size: 16,
+                    color: adminReviewFilter == 'david' ? Colors.white : const Color(0xFF2563EB),
+                  ),
+                  label: const Text('Por David'),
+                  labelStyle: GoogleFonts.outfit(
+                    fontWeight: adminReviewFilter == 'david' ? FontWeight.bold : FontWeight.w600,
+                    fontSize: 13,
+                    color: adminReviewFilter == 'david'
+                        ? Colors.white
+                        : (isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8)),
+                  ),
+                  selected: adminReviewFilter == 'david',
+                  selectedColor: const Color(0xFF2563EB),
+                  backgroundColor: isDark
+                      ? const Color(0xFF2563EB).withValues(alpha: 0.12)
+                      : const Color(0xFF2563EB).withValues(alpha: 0.08),
+                  side: BorderSide(
+                    color: adminReviewFilter == 'david'
+                        ? const Color(0xFF2563EB)
+                        : const Color(0xFF2563EB).withValues(alpha: 0.35),
+                    width: 1.1,
+                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  onSelected: (val) {
+                    ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'david' : 'all');
+                    _resetScrollToTop();
+                  },
+                ),
+              ),
+              // Filtro: Revisados por María Paz
+              Padding(
+                padding: const EdgeInsets.only(right: 8.0),
+                child: FilterChip(
+                  avatar: Icon(
+                    Icons.verified_user_rounded,
+                    size: 16,
+                    color: adminReviewFilter == 'mariapaz' ? Colors.white : const Color(0xFF9333EA),
+                  ),
+                  label: const Text('Por María Paz'),
+                  labelStyle: GoogleFonts.outfit(
+                    fontWeight: adminReviewFilter == 'mariapaz' ? FontWeight.bold : FontWeight.w600,
+                    fontSize: 13,
+                    color: adminReviewFilter == 'mariapaz'
+                        ? Colors.white
+                        : (isDark ? const Color(0xFFD8B4FE) : const Color(0xFF7E22CE)),
+                  ),
+                  selected: adminReviewFilter == 'mariapaz',
+                  selectedColor: const Color(0xFF9333EA),
+                  backgroundColor: isDark
+                      ? const Color(0xFF9333EA).withValues(alpha: 0.12)
+                      : const Color(0xFF9333EA).withValues(alpha: 0.08),
+                  side: BorderSide(
+                    color: adminReviewFilter == 'mariapaz'
+                        ? const Color(0xFF9333EA)
+                        : const Color(0xFF9333EA).withValues(alpha: 0.35),
+                    width: 1.1,
+                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  onSelected: (val) {
+                    ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'mariapaz' : 'all');
                     _resetScrollToTop();
                   },
                 ),
