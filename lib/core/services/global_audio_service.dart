@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/hymns/domain/hymn.dart';
 
 class GlobalAudioState {
@@ -69,14 +70,38 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     }
   }
 
+  static const String _trueDurationPrefPrefix = 'audio_true_dur_ms_';
+  static final Map<String, Duration> _knownTrueDurations = {};
+
+  /// Calcula la duración efectiva evitando que un estimado corto de iOS (MP3 VBR)
+  /// trunque o congele el contador visual y la barra de progreso.
+  static Duration computeEffectiveDuration({
+    required Duration reportedDuration,
+    required Duration currentPosition,
+    Duration? knownTrueDuration,
+  }) {
+    var best = reportedDuration;
+    if (knownTrueDuration != null && knownTrueDuration > best) {
+      best = knownTrueDuration;
+    }
+    if (currentPosition > best) {
+      best = currentPosition;
+    }
+    return best;
+  }
+
   AudioPlayer? _player;
   StreamSubscription? _playerStateSub;
   StreamSubscription? _durationSub;
   StreamSubscription? _positionSub;
   StreamSubscription? _interruptionSub;
   StreamSubscription? _becomingNoisySub;
+  Timer? _overrunTicker;
   String? _currentAudioUrl;
   Duration _lastEmittedPos = Duration.zero;
+  Duration _reportedPlayerDuration = Duration.zero;
+  Duration _lastRawPlayerPos = Duration.zero;
+  bool _isInIosOverrun = false;
   int _activeSessionId = 0;
 
   @override
@@ -94,6 +119,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       // Al salir de la app (ej. abrir WhatsApp o cambiar de aplicación),
       // pausamos limpiamente para fijar el estado en pausa sin que el OS congele el socket de audio.
+      _stopOverrunTicker();
       if (_player != null && _player!.playing) {
         _player!.pause();
         this.state = this.state.copyWith(
@@ -104,6 +130,110 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     } else if (state == AppLifecycleState.resumed) {
       _syncWithHardwarePlayer();
     }
+  }
+
+  void _stopOverrunTicker() {
+    _overrunTicker?.cancel();
+    _overrunTicker = null;
+  }
+
+  void _resetOverrunState() {
+    _stopOverrunTicker();
+    _isInIosOverrun = false;
+    _reportedPlayerDuration = Duration.zero;
+    _lastRawPlayerPos = Duration.zero;
+  }
+
+  /// En iOS/iPadOS, AVPlayer puede subestimar la duración de archivos MP3 VBR
+  /// y `just_audio` congela `player.position` en ese tope estimado aunque el audio
+  /// siga sonando hasta el final real. Este reloj continúa el conteo fluido mientras
+  /// el hardware siga reproduciendo activamente (`playing && ready`).
+  void _startOverrunTicker(AudioPlayer player) {
+    if (_overrunTicker != null) return;
+    _lastRawPlayerPos = player.position;
+    _overrunTicker = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (_player != player) {
+        _stopOverrunTicker();
+        return;
+      }
+      if (player.processingState == ProcessingState.completed ||
+          player.processingState == ProcessingState.idle) {
+        _stopOverrunTicker();
+        return;
+      }
+      if (!player.playing || player.processingState != ProcessingState.ready) {
+        return;
+      }
+
+      final rawPos = player.position;
+      // Si el usuario retrocedió manualmente lejos del tope estimado, salir del modo overrun.
+      if (_isInIosOverrun &&
+          _reportedPlayerDuration > Duration.zero &&
+          rawPos < _reportedPlayerDuration - const Duration(seconds: 2)) {
+        _isInIosOverrun = false;
+        _stopOverrunTicker();
+        return;
+      }
+
+      if (rawPos > state.position) {
+        _lastRawPlayerPos = rawPos;
+        _lastEmittedPos = rawPos;
+        final nextDur = computeEffectiveDuration(
+          reportedDuration: _reportedPlayerDuration,
+          currentPosition: rawPos,
+          knownTrueDuration: _currentAudioUrl != null
+              ? _knownTrueDurations[_currentAudioUrl!]
+              : null,
+        );
+        state = state.copyWith(position: rawPos, duration: nextDur);
+      } else if (rawPos <= _lastRawPlayerPos &&
+          _reportedPlayerDuration > Duration.zero &&
+          rawPos >= _reportedPlayerDuration - const Duration(milliseconds: 600)) {
+        // `just_audio` bloqueó la posición en el estimado corto de Apple, pero sigue sonando.
+        _isInIosOverrun = true;
+        final nextPos = state.position + const Duration(milliseconds: 500);
+        _lastEmittedPos = nextPos;
+        final nextDur = computeEffectiveDuration(
+          reportedDuration: _reportedPlayerDuration,
+          currentPosition: nextPos,
+          knownTrueDuration: _currentAudioUrl != null
+              ? _knownTrueDurations[_currentAudioUrl!]
+              : null,
+        );
+        state = state.copyWith(position: nextPos, duration: nextDur);
+      } else {
+        _lastRawPlayerPos = rawPos;
+      }
+    });
+  }
+
+  Future<Duration?> _loadKnownTrueDuration(String url) async {
+    final cached = _knownTrueDurations[url];
+    if (cached != null) return cached;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ms = prefs.getInt('$_trueDurationPrefPrefix${url.hashCode}');
+      if (ms != null && ms > 0) {
+        final d = Duration(milliseconds: ms);
+        _knownTrueDurations[url] = d;
+        return d;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _saveKnownTrueDuration(String url, Duration duration) async {
+    if (duration <= Duration.zero) return;
+    final previous = _knownTrueDurations[url];
+    if (previous != null && previous >= duration) return;
+    _knownTrueDurations[url] = duration;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(
+        '$_trueDurationPrefPrefix${url.hashCode}',
+        duration.inMilliseconds,
+      );
+    } catch (_) {}
   }
 
   /// Sincroniza el estado reactivo con el reproductor nativo
@@ -144,6 +274,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
   }
 
   void _cleanupSubscriptions() {
+    _stopOverrunTicker();
     _playerStateSub?.cancel();
     _playerStateSub = null;
     _durationSub?.cancel();
@@ -174,6 +305,20 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
           (ps.playing && ps.processingState == ProcessingState.buffering);
 
       if (ps.processingState == ProcessingState.completed) {
+        final finalActualDuration =
+            state.position > state.duration ? state.position : state.duration;
+        final activeUrl = _currentAudioUrl;
+        if (activeUrl != null &&
+            _reportedPlayerDuration > Duration.zero &&
+            finalActualDuration >
+                _reportedPlayerDuration + const Duration(seconds: 2)) {
+          _saveKnownTrueDuration(activeUrl, finalActualDuration);
+        }
+        _stopOverrunTicker();
+        _isInIosOverrun = false;
+        _lastEmittedPos = Duration.zero;
+        _lastRawPlayerPos = Duration.zero;
+
         if (state.isLooping) {
           player.seek(Duration.zero);
           player.play();
@@ -184,9 +329,15 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
             isPlaying: false,
             isLoading: false,
             position: Duration.zero,
+            duration: finalActualDuration,
           );
         }
       } else {
+        if (!isActuallyPlaying) {
+          _stopOverrunTicker();
+        } else if (_isInIosOverrun) {
+          _startOverrunTicker(player);
+        }
         // En estado idle/stopped o sin audio cargado, isPlaying es false
         state = state.copyWith(
           isPlaying: isActuallyPlaying,
@@ -197,17 +348,57 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
 
     _durationSub = player.durationStream.listen((d) {
       if (d != null) {
-        state = state.copyWith(duration: d);
+        _reportedPlayerDuration = d;
+        final knownTrue = _currentAudioUrl != null
+            ? _knownTrueDurations[_currentAudioUrl!]
+            : null;
+        final effective = computeEffectiveDuration(
+          reportedDuration: d,
+          currentPosition: state.position,
+          knownTrueDuration: knownTrue,
+        );
+        state = state.copyWith(duration: effective);
       }
     });
 
     _lastEmittedPos = Duration.zero;
     _positionSub = player.positionStream.listen((p) {
+      // Si estamos en modo overrun (Apple AVPlayer subestimó la duración de un MP3 VBR
+      // y just_audio congeló `p` en ese tope), ignoramos el valor congelado salvo que
+      // el usuario haya retrocedido manualmente.
+      if (_isInIosOverrun) {
+        if (_reportedPlayerDuration > Duration.zero &&
+            p < _reportedPlayerDuration - const Duration(seconds: 2)) {
+          _isInIosOverrun = false;
+          _stopOverrunTicker();
+        } else {
+          return;
+        }
+      }
+
+      // Al acercarnos al tope estimado por la plataforma mientras sigue reproduciendo,
+      // activamos el vigilante de overrun para continuar sin congelar el mini reproductor.
+      if (_reportedPlayerDuration > Duration.zero &&
+          p >= _reportedPlayerDuration - const Duration(milliseconds: 600) &&
+          player.playing &&
+          player.processingState == ProcessingState.ready) {
+        _startOverrunTicker(player);
+      }
+
       // Throttling a 500ms para mantener el scroll a 120 FPS
       if ((p - _lastEmittedPos).abs() >= const Duration(milliseconds: 500) ||
           p == Duration.zero) {
         _lastEmittedPos = p;
-        state = state.copyWith(position: p);
+        final knownTrue = _currentAudioUrl != null
+            ? _knownTrueDurations[_currentAudioUrl!]
+            : null;
+        final effectiveDuration = computeEffectiveDuration(
+          reportedDuration:
+              _reportedPlayerDuration > Duration.zero ? _reportedPlayerDuration : state.duration,
+          currentPosition: p,
+          knownTrueDuration: knownTrue,
+        );
+        state = state.copyWith(position: p, duration: effectiveDuration);
       }
     });
 
@@ -289,6 +480,11 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     // 2. Token de sesión incremental: invalida en seco cualquier solicitud previa que siga volando
     final currentSession = ++_activeSessionId;
     final initialPos = startPosition ?? Duration.zero;
+    _resetOverrunState();
+    _lastEmittedPos = initialPos;
+
+    final cachedTrueDuration = await _loadKnownTrueDuration(url);
+    if (_activeSessionId != currentSession) return;
 
     // 3. Notificar inmediatamente a la UI del nuevo canto y poner en estado de carga
     state = state.copyWith(
@@ -297,7 +493,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
       isPlaying: false,
       isVisible: true,
       position: initialPos,
-      duration: Duration.zero,
+      duration: cachedTrueDuration ?? Duration.zero,
       clearErrorMessage: true,
     );
 
@@ -319,19 +515,21 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
       if (_activeSessionId != currentSession) return;
 
       // 4. Carga segura del audio (Local vs Streaming Directo) con timeout de seguridad
+      Duration? loadedDuration;
       if (kIsWeb) {
-        await player.setUrl(url).timeout(const Duration(seconds: 14));
+        loadedDuration =
+            await player.setUrl(url).timeout(const Duration(seconds: 14));
       } else {
         final localPath = await _getLocalAudioPath(url);
         final file = localPath.isNotEmpty ? File(localPath) : null;
         if (file != null && await file.exists()) {
           debugPrint(
               '>>> [GlobalAudio] Reproduciendo desde caché local: $localPath');
-          await player.setFilePath(localPath);
+          loadedDuration = await player.setFilePath(localPath);
         } else {
           debugPrint(
               '>>> [GlobalAudio] Streaming directo nativo desde URL: $url');
-          await player
+          loadedDuration = await player
               .setAudioSource(
                 AudioSource.uri(Uri.parse(url)),
                 preload: true,
@@ -343,15 +541,29 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
       // Si otra solicitud superó a esta durante la conexión de red, descartar en silencio
       if (_activeSessionId != currentSession) return;
 
+      if (loadedDuration != null) {
+        _reportedPlayerDuration = loadedDuration;
+      }
+
+      final effectiveDur = computeEffectiveDuration(
+        reportedDuration: _reportedPlayerDuration,
+        currentPosition: initialPos,
+        knownTrueDuration: cachedTrueDuration ?? _knownTrueDurations[url],
+      );
+
       if (initialPos > Duration.zero) {
         await player.seek(initialPos);
       }
 
-      state = state.copyWith(isLoading: false);
+      state = state.copyWith(
+        isLoading: false,
+        duration: effectiveDur,
+      );
       await player.play();
     } on TimeoutException {
       if (_activeSessionId == currentSession) {
         debugPrint('>>> [GlobalAudio] Timeout al conectar con el audio');
+        _resetOverrunState();
         _currentAudioUrl = null;
         try {
           await _player?.stop();
@@ -365,6 +577,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     } catch (e) {
       if (_activeSessionId == currentSession) {
         debugPrint('>>> [GlobalAudio] Error al reproducir audio: $e');
+        _resetOverrunState();
         _currentAudioUrl = null;
         try {
           await _player?.stop();
@@ -383,21 +596,28 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
     if (url.isEmpty) return;
 
     final currentSession = ++_activeSessionId;
+    _resetOverrunState();
+    _lastEmittedPos = seekPosition;
+    final cachedTrueDuration = await _loadKnownTrueDuration(url);
+    if (_activeSessionId != currentSession) return;
+
     state = state.copyWith(isLoading: true, isPlaying: false, isVisible: true);
 
     try {
       final player = _getOrCreatePlayer();
       _currentAudioUrl = url;
 
+      Duration? loadedDuration;
       if (kIsWeb) {
-        await player.setUrl(url).timeout(const Duration(seconds: 14));
+        loadedDuration =
+            await player.setUrl(url).timeout(const Duration(seconds: 14));
       } else {
         final localPath = await _getLocalAudioPath(url);
         final file = localPath.isNotEmpty ? File(localPath) : null;
         if (file != null && await file.exists()) {
-          await player.setFilePath(localPath);
+          loadedDuration = await player.setFilePath(localPath);
         } else {
-          await player
+          loadedDuration = await player
               .setAudioSource(
                 AudioSource.uri(Uri.parse(url)),
                 preload: true,
@@ -408,14 +628,25 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
 
       if (_activeSessionId != currentSession) return;
 
+      if (loadedDuration != null) {
+        _reportedPlayerDuration = loadedDuration;
+      }
+
       if (seekPosition > Duration.zero) {
         await player.seek(seekPosition);
       }
+
+      final effectiveDur = computeEffectiveDuration(
+        reportedDuration: _reportedPlayerDuration,
+        currentPosition: seekPosition,
+        knownTrueDuration: cachedTrueDuration ?? _knownTrueDurations[url],
+      );
 
       state = state.copyWith(
         isLoading: false,
         isPlaying: true,
         position: seekPosition,
+        duration: effectiveDur,
         clearErrorMessage: true,
       );
       await player.play();
@@ -432,6 +663,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
   }
 
   Future<void> pause() async {
+    _stopOverrunTicker();
     try {
       await _player?.pause();
     } catch (_) {}
@@ -450,12 +682,17 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
 
     try {
       if (player.processingState == ProcessingState.completed) {
+        _isInIosOverrun = false;
+        _stopOverrunTicker();
         await player.seek(Duration.zero);
       } else if (player.processingState == ProcessingState.idle) {
         await _reloadAudioSource(currentHymn, state.position);
         return;
       }
       state = state.copyWith(isPlaying: true, isLoading: false, isVisible: true);
+      if (_isInIosOverrun) {
+        _startOverrunTicker(player);
+      }
       await player.play();
     } catch (e) {
       debugPrint('>>> [GlobalAudio] Falló play() en resume, recargando socket en ${state.position}: $e');
@@ -478,9 +715,21 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
 
   Future<void> seek(Duration pos) async {
     try {
+      _stopOverrunTicker();
+      _isInIosOverrun = false;
       await _player?.seek(pos);
       _lastEmittedPos = pos;
-      state = state.copyWith(position: pos);
+      _lastRawPlayerPos = pos;
+      final effectiveDur = computeEffectiveDuration(
+        reportedDuration: _reportedPlayerDuration > Duration.zero
+            ? _reportedPlayerDuration
+            : state.duration,
+        currentPosition: pos,
+        knownTrueDuration: _currentAudioUrl != null
+            ? _knownTrueDurations[_currentAudioUrl!]
+            : null,
+      );
+      state = state.copyWith(position: pos, duration: effectiveDur);
     } catch (_) {}
   }
 
@@ -503,6 +752,7 @@ class GlobalAudioNotifier extends Notifier<GlobalAudioState>
 
   Future<void> stopAndClose() async {
     _activeSessionId++; // Invalida cualquier solicitud en curso
+    _resetOverrunState();
     _currentAudioUrl = null;
     try {
       await _player?.stop();
