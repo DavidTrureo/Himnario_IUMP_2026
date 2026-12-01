@@ -370,7 +370,7 @@ class SpanishGrammarCorrector {
   }
 
   static String _addOpeningPunctuation(String line, String symbol) {
-    final chordRegex = RegExp(r'^((?:\[\s*[A-Za-z0-9#\/]+\s*\]|\d+\.|\/+|\s+)*)(.+)$');
+    final chordRegex = RegExp(r'^((?:\[[^\]]+\]|\d+\.|\/+|\s+)*)(.+)$');
     return line.replaceFirstMapped(chordRegex, (m) {
       final prefix = m.group(1) ?? '';
       final rest = m.group(2) ?? '';
@@ -380,7 +380,7 @@ class SpanishGrammarCorrector {
 
   static String _capitalizeLineStart(String line) {
     if (line.isEmpty) return line;
-    final chordRegex = RegExp(r'^((?:\[\s*[A-Za-z0-9#\/]+\s*\]|\d+\.|\/+|\s+)*)([a-záéíóúñ])');
+    final chordRegex = RegExp(r'^((?:\[[^\]]+\]|\d+\.|\/+|\s+)*)([a-záéíóúñ])');
     return line.replaceFirstMapped(chordRegex, (m) {
       final prefix = m.group(1) ?? '';
       final letter = m.group(2) ?? '';

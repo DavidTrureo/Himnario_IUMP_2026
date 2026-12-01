@@ -600,6 +600,16 @@ class Hymn {
   static String transposeChord(String chord, int semitones) {
     if (semitones == 0) return normalizeToneNote(chord);
 
+    // Manejo de bajo alternativo (Slash chord) ej: FA#7/LA# -> SOL#7/DO
+    if (chord.contains('/')) {
+      final parts = chord.split('/');
+      final main = parts[0].isNotEmpty ? transposeChord(parts[0], semitones) : '';
+      final bass = parts.sublist(1).join('/').isNotEmpty
+          ? transposeChord(parts.sublist(1).join('/'), semitones)
+          : '';
+      return '$main/$bass';
+    }
+
     // Limpiar abreviaciones de menor "Mn." / "Mn" a "m"
     final cleaned = chord.replaceAll(RegExp(r'\s*(Mn\.|Mn|mn\.|mn)\b'), 'm');
 
@@ -641,7 +651,7 @@ class Hymn {
         final finalIdx = newIdx < 0 ? newIdx + 12 : newIdx;
         
         // Decidir si usamos la escala de sostenidos o bemoles basada en el acorde original
-        final useFlats = noteMatch.contains('B') || noteMatch == 'REB' || noteMatch == 'MIB' || noteMatch == 'LAB' || noteMatch == 'SIB';
+        final useFlats = noteMatch.endsWith('B');
         final newNote = useFlats ? spanishScaleFlats[finalIdx] : spanishScale[finalIdx];
         
         // Formatear la nueva nota respetando la capitalización original (ej: Do -> Re, DO -> RE, do -> re)
@@ -652,7 +662,7 @@ class Hymn {
 
     // 2. Intentar hacer coincidir la nota en inglés
     final RegExp englishNoteRegex = RegExp(
-      r'^(C#|DB|D#|EB|E|F#|GB|G#|AB|A#|BB|B|C)',
+      r'^(C#|DB|D#|EB|F#|GB|G#|AB|A#|BB|C|D|E|F|G|A|B)',
       caseSensitive: false
     );
     final englishMatch = englishNoteRegex.firstMatch(uppercaseChord);
@@ -670,7 +680,7 @@ class Hymn {
         final newIdx = (idx + semitones) % 12;
         final finalIdx = newIdx < 0 ? newIdx + 12 : newIdx;
         
-        final useFlats = noteMatch.contains('B') || noteMatch == 'Db' || noteMatch == 'Eb' || noteMatch == 'Ab' || noteMatch == 'Bb';
+        final useFlats = noteMatch.length > 1 && noteMatch.endsWith('B');
         final newNote = useFlats ? englishScaleFlats[finalIdx] : englishScale[finalIdx];
         
         final formattedNote = _capitalizeAs(newNote, cleaned.substring(0, noteMatch.length));
