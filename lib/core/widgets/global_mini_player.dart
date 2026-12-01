@@ -40,7 +40,10 @@ class GlobalMiniPlayer extends ConsumerWidget {
     final isDark = theme.brightness == Brightness.dark;
     final hymn = audioState.hymn!;
 
-    final durationMs = audioState.duration.inMilliseconds.toDouble();
+    final effectiveDuration = audioState.position > audioState.duration
+        ? audioState.position
+        : audioState.duration;
+    final durationMs = effectiveDuration.inMilliseconds.toDouble();
     final positionMs = audioState.position.inMilliseconds.toDouble();
     final progress = (durationMs > 0)
         ? (positionMs / durationMs).clamp(0.0, 1.0)
@@ -237,7 +240,7 @@ class GlobalMiniPlayer extends ConsumerWidget {
                                         )
                                       else
                                         Text(
-                                          '${_formatDuration(audioState.position)} / ${_formatDuration(audioState.duration)}',
+                                          '${_formatDuration(audioState.position)} / ${_formatDuration(effectiveDuration)}',
                                           style: GoogleFonts.outfit(
                                             fontSize: 10.5,
                                             color: isDark
