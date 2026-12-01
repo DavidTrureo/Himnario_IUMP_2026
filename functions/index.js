@@ -1,4 +1,5 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { getStorage } = require("firebase-admin/storage");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
@@ -37,7 +38,16 @@ const SEARCH_GEMINI_MODELS = [
 const COLLECTION_ORDER = ["iump", "especiales", "coros"];
 const MAX_RESULTS_PER_COLLECTION = 10;
 
-const ADMIN_EMAIL = "admin@himnario.com";
+const SUPER_ADMIN_EMAILS = new Set([
+  "admin@himnario.com",
+  "david@himnario.com",
+]);
+const ADMIN_EMAILS = new Set([
+  "admin@himnario.com",
+  "david@himnario.com",
+  "mariapaz@himnario.com",
+  "revisores@himnario.com",
+]);
 const MAX_QUERY_LENGTH = 500;
 const MAX_TITLE_LENGTH = 300;
 const MAX_LYRICS_LENGTH = 25000;
@@ -51,11 +61,21 @@ let cachedEmbeddingsMeta = null;
 let cachedEmbeddingsBuffer = null;
 
 function assertAdminRequest(request) {
-  const email = request.auth && request.auth.token ? request.auth.token.email : null;
-  if (!request.auth || email !== ADMIN_EMAIL) {
+  const email = request.auth && request.auth.token ? String(request.auth.token.email || "").toLowerCase() : "";
+  if (!request.auth || !ADMIN_EMAILS.has(email)) {
     throw new HttpsError(
       "permission-denied",
       "Esta función requiere autenticación de administrador."
+    );
+  }
+}
+
+function assertSuperAdminRequest(request) {
+  const email = request.auth && request.auth.token ? String(request.auth.token.email || "").toLowerCase() : "";
+  if (!request.auth || !SUPER_ADMIN_EMAILS.has(email)) {
+    throw new HttpsError(
+      "permission-denied",
+      "Esta operación de recuperación está reservada exclusivamente para el Super-Administrador."
     );
   }
 }
@@ -1052,3 +1072,323 @@ exports.checkInactiveDeviceUninstalls = onCall({
     totalUninstalledFcm: uninstalledSnap.data().count || 0,
   };
 });
+
+// ============================================================================
+// RESPALDO AUTOMÁTICO DIARIO EN CLOUD STORAGE + RECUPERACIÓN ANTI-SABOTAJE
+// ============================================================================
+const BACKUP_BUCKET_NAME = "himnario-vito-2026.firebasestorage.app";
+const BACKUP_PREFIX = "backups/catalog/";
+const MAX_RETAINED_BACKUPS = 30;
+const SAFE_BACKUP_FILE_RE = /^catalog_[0-9TZ_-]+\.json$/;
+
+function serializeFirestoreValue(val) {
+  if (val === null || val === undefined) return val;
+  if (typeof val.toDate === "function") {
+    return val.toDate().toISOString();
+  }
+  if (Array.isArray(val)) {
+    return val.map(serializeFirestoreValue);
+  }
+  if (typeof val === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = serializeFirestoreValue(v);
+    }
+    return out;
+  }
+  return val;
+}
+
+async function performCatalogCloudBackup({ trigger = "scheduled", triggeredBy = "sistema" }) {
+  const db = getFirestore();
+  const bucket = getStorage().bucket(BACKUP_BUCKET_NAME);
+
+  const collectionsData = {};
+  let totalHymns = 0;
+
+  for (const colName of COLLECTION_ORDER) {
+    const snap = await db.collection(colName).get();
+    const docs = {};
+    snap.forEach((doc) => {
+      docs[doc.id] = serializeFirestoreValue(doc.data());
+      totalHymns += 1;
+    });
+    collectionsData[colName] = docs;
+  }
+
+  const now = new Date();
+  const iso = now.toISOString();
+  const stamp = iso.replace(/[:.]/g, "-").slice(0, 19);
+  const fileName = `catalog_${stamp}.json`;
+  const fullPath = `${BACKUP_PREFIX}${fileName}`;
+
+  const payload = {
+    schemaVersion: "1.0",
+    createdAt: iso,
+    trigger,
+    triggeredBy,
+    totalHymns,
+    counts: {
+      iump: Object.keys(collectionsData.iump || {}).length,
+      especiales: Object.keys(collectionsData.especiales || {}).length,
+      coros: Object.keys(collectionsData.coros || {}).length,
+    },
+    collections: collectionsData,
+  };
+
+  const jsonBuffer = Buffer.from(JSON.stringify(payload), "utf8");
+  const metadata = {
+    contentType: "application/json; charset=utf-8",
+    metadata: {
+      totalHymns: String(totalHymns),
+      trigger,
+      triggeredBy,
+      createdAt: iso,
+    },
+  };
+
+  await bucket.file(fullPath).save(jsonBuffer, metadata);
+  await bucket.file(`${BACKUP_PREFIX}latest.json`).save(jsonBuffer, metadata);
+
+  // Mantener retención circular de los últimos 30 respaldos fechados
+  const [files] = await bucket.getFiles({ prefix: BACKUP_PREFIX });
+  const datedFiles = files
+    .filter((f) => SAFE_BACKUP_FILE_RE.test(path.basename(f.name)))
+    .sort((a, b) => b.name.localeCompare(a.name));
+
+  if (datedFiles.length > MAX_RETAINED_BACKUPS) {
+    const toDelete = datedFiles.slice(MAX_RETAINED_BACKUPS);
+    await Promise.all(toDelete.map((f) => f.delete().catch(() => null)));
+  }
+
+  return {
+    fileName,
+    createdAt: iso,
+    totalHymns,
+    sizeBytes: jsonBuffer.length,
+    counts: payload.counts,
+  };
+}
+
+/**
+ * Respaldo automático diario (03:00 AM hora Chile) en Google Cloud Storage
+ * fuera de Firestore, protegido contra borrados desde la aplicación.
+ */
+exports.scheduledCatalogBackup = onSchedule(
+  {
+    schedule: "0 3 * * *",
+    timeZone: "America/Santiago",
+    memory: "256MiB",
+    timeoutSeconds: 120,
+    maxInstances: 1,
+  },
+  async () => {
+    const result = await performCatalogCloudBackup({
+      trigger: "scheduled_daily",
+      triggeredBy: "Cloud Scheduler (03:00 AM)",
+    });
+    console.log(">>> [Backup Diario OK]", JSON.stringify(result));
+  }
+);
+
+/**
+ * Permite al administrador generar un respaldo inmediato en Cloud Storage.
+ */
+exports.runManualCatalogBackup = onCall(
+  {
+    timeoutSeconds: 120,
+    memory: "256MiB",
+    maxInstances: 2,
+  },
+  async (request) => {
+    assertAdminRequest(request);
+    const actorEmail = String(request.auth.token.email || "admin@himnario.com");
+    const result = await performCatalogCloudBackup({
+      trigger: "manual",
+      triggeredBy: actorEmail,
+    });
+    return { success: true, ...result };
+  }
+);
+
+/**
+ * Lista los respaldos disponibles alojados en Cloud Storage (solo Admin).
+ */
+exports.listCatalogBackups = onCall(
+  {
+    timeoutSeconds: 30,
+    memory: "256MiB",
+    maxInstances: 3,
+  },
+  async (request) => {
+    assertAdminRequest(request);
+    const bucket = getStorage().bucket(BACKUP_BUCKET_NAME);
+    const [files] = await bucket.getFiles({ prefix: BACKUP_PREFIX });
+
+    const backups = files
+      .filter((f) => SAFE_BACKUP_FILE_RE.test(path.basename(f.name)))
+      .map((f) => {
+        const meta = f.metadata || {};
+        const custom = meta.metadata || {};
+        return {
+          fileName: path.basename(f.name),
+          createdAt: custom.createdAt || meta.timeCreated || "",
+          sizeBytes: Number(meta.size || 0),
+          totalHymns: Number(custom.totalHymns || 0),
+          trigger: custom.trigger || "scheduled",
+          triggeredBy: custom.triggeredBy || "sistema",
+        };
+      })
+      .sort((a, b) => b.fileName.localeCompare(a.fileName));
+
+    return { success: true, backups };
+  }
+);
+
+/**
+ * Compara un respaldo alojado en Cloud Storage contra Firestore actual y devuelve
+ * los cantos que existían en el respaldo pero fueron borrados en producción.
+ */
+exports.inspectCloudBackupMissingHymns = onCall(
+  {
+    timeoutSeconds: 60,
+    memory: "256MiB",
+    maxInstances: 2,
+  },
+  async (request) => {
+    assertSuperAdminRequest(request);
+    const fileName = String((request.data && request.data.fileName) || "").trim();
+    if (!SAFE_BACKUP_FILE_RE.test(fileName)) {
+      throw new HttpsError("invalid-argument", "Nombre de respaldo no válido.");
+    }
+
+    const bucket = getStorage().bucket(BACKUP_BUCKET_NAME);
+    const file = bucket.file(`${BACKUP_PREFIX}${fileName}`);
+    const [exists] = await file.exists();
+    if (!exists) {
+      throw new HttpsError("not-found", "El respaldo solicitado no existe.");
+    }
+
+    const [content] = await file.download();
+    const backup = JSON.parse(content.toString("utf8"));
+    const db = getFirestore();
+
+    const missing = [];
+    for (const colName of COLLECTION_ORDER) {
+      const backupDocs = (backup.collections && backup.collections[colName]) || {};
+      const liveSnap = await db.collection(colName).select().get();
+      const liveIds = new Set(liveSnap.docs.map((d) => d.id));
+
+      for (const [docId, docData] of Object.entries(backupDocs)) {
+        if (!liveIds.has(docId)) {
+          missing.push({
+            collection: colName,
+            docId,
+            id: Number(docData.id || docId) || 0,
+            title: String(docData.title || "Sin título"),
+            tone: String(docData.tone || ""),
+            hasAudio: Boolean(docData.audioUrl && String(docData.audioUrl).trim().length > 0),
+            sheetMusicCount: Array.isArray(docData.sheetMusicUrls) ? docData.sheetMusicUrls.length : 0,
+          });
+        }
+      }
+    }
+
+    return {
+      success: true,
+      fileName,
+      backupCreatedAt: backup.createdAt || "",
+      missingCount: missing.length,
+      missing,
+    };
+  }
+);
+
+/**
+ * Restaura uno o todos los cantos faltantes desde un respaldo inmutable de Cloud Storage
+ * de vuelta a Firestore y deja trazabilidad oficial en `audit_logs` (solo Super-Admin).
+ */
+exports.restoreHymnsFromCloudBackup = onCall(
+  {
+    timeoutSeconds: 120,
+    memory: "256MiB",
+    maxInstances: 2,
+  },
+  async (request) => {
+    assertSuperAdminRequest(request);
+    const data = request.data || {};
+    const fileName = String(data.fileName || "").trim();
+    const restoreAllMissing = Boolean(data.restoreAllMissing);
+    const targetCollection = String(data.collection || "").trim();
+    const targetDocId = String(data.docId || "").trim();
+
+    if (!SAFE_BACKUP_FILE_RE.test(fileName)) {
+      throw new HttpsError("invalid-argument", "Nombre de respaldo no válido.");
+    }
+
+    const bucket = getStorage().bucket(BACKUP_BUCKET_NAME);
+    const file = bucket.file(`${BACKUP_PREFIX}${fileName}`);
+    const [exists] = await file.exists();
+    if (!exists) {
+      throw new HttpsError("not-found", "El respaldo solicitado no existe.");
+    }
+
+    const [content] = await file.download();
+    const backup = JSON.parse(content.toString("utf8"));
+    const db = getFirestore();
+    const actorEmail = String(request.auth.token.email || "david@himnario.com");
+    const actorName = actorEmail === "david@himnario.com" ? "David" : "Admin";
+
+    let restoredCount = 0;
+
+    if (restoreAllMissing) {
+      for (const colName of COLLECTION_ORDER) {
+        const backupDocs = (backup.collections && backup.collections[colName]) || {};
+        const liveSnap = await db.collection(colName).select().get();
+        const liveIds = new Set(liveSnap.docs.map((d) => d.id));
+
+        for (const [docId, docData] of Object.entries(backupDocs)) {
+          if (!liveIds.has(docId)) {
+            await db.collection(colName).doc(docId).set(docData);
+            await db.collection("audit_logs").add({
+              action: "restore",
+              collection: colName,
+              hymnId: Number(docData.id || docId) || 0,
+              hymnTitle: String(docData.title || "Sin título").slice(0, 300),
+              actorName,
+              actorEmail,
+              summary: `Restaurado desde respaldo en la nube (${fileName})`,
+              timestamp: FieldValue.serverTimestamp(),
+              previousSnapshot: null,
+            });
+            restoredCount += 1;
+          }
+        }
+      }
+    } else {
+      if (!COLLECTION_ORDER.includes(targetCollection) || !targetDocId) {
+        throw new HttpsError("invalid-argument", "Colección o ID de canto inválido.");
+      }
+      const backupDocs = (backup.collections && backup.collections[targetCollection]) || {};
+      const docData = backupDocs[targetDocId];
+      if (!docData) {
+        throw new HttpsError("not-found", "El canto no existe dentro de ese respaldo.");
+      }
+      await db.collection(targetCollection).doc(targetDocId).set(docData);
+      await db.collection("audit_logs").add({
+        action: "restore",
+        collection: targetCollection,
+        hymnId: Number(docData.id || targetDocId) || 0,
+        hymnTitle: String(docData.title || "Sin título").slice(0, 300),
+        actorName,
+        actorEmail,
+        summary: `Restaurado desde respaldo en la nube (${fileName})`,
+        timestamp: FieldValue.serverTimestamp(),
+        previousSnapshot: null,
+      });
+      restoredCount = 1;
+    }
+
+    return { success: true, restoredCount, fileName };
+  }
+);

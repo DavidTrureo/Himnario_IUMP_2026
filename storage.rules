@@ -1,6 +1,12 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    // Carpeta de respaldos automáticos del catálogo: 100% blindada contra clientes.
+    // Solo Cloud Functions (Firebase Admin SDK) puede leer o escribir aquí.
+    match /backups/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     match /{allPaths=**} {
       allow read: if true;
       allow write: if request.auth != null && (
