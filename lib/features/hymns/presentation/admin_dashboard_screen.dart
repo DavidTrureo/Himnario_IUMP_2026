@@ -2013,24 +2013,24 @@ class _BackupsSecuritySection extends StatelessWidget {
           // Las 4 Capas de Seguridad
           _buildBackupTier(
             num: '1',
-            title: 'Replicación Multizona en Google Cloud',
-            desc: 'Firestore replica los cantos en múltiples centros de datos independientes de forma transparente.',
+            title: 'Papelera y Bitácora Inmutable (Anti-Sabotaje)',
+            desc: 'Cada edición, revisión o borrado queda registrado con autor, fecha y copia previa. Ningún administrador puede alterar ni borrar el historial de logs.',
+            icon: Icons.history_edu_rounded,
+            color: const Color(0xFF10B981),
+          ),
+          const SizedBox(height: 10),
+          _buildBackupTier(
+            num: '2',
+            title: 'Respaldo Automático Diario en Cloud Storage (03:00 AM)',
+            desc: 'Google Cloud guarda cada madrugada una copia completa en una bóveda privada fuera de Firestore (30 días de retención) para recuperar cantos en 1 clic.',
             icon: Icons.cloud_sync_rounded,
             color: const Color(0xFF0EA5E9),
           ),
           const SizedBox(height: 10),
           _buildBackupTier(
-            num: '2',
-            title: 'Snapshot Local Empotrado en la Aplicación',
-            desc: 'El código de la app contiene una copia completa de todos los cantos (assets/json/). Si la base de datos se borrase por completo, se restaura en 30 segundos.',
-            icon: Icons.phone_android_rounded,
-            color: const Color(0xFF10B981),
-          ),
-          const SizedBox(height: 10),
-          _buildBackupTier(
             num: '3',
-            title: 'Historial Inmutable de Versiones en GitHub',
-            desc: 'Cada modificación y conjunto de datos está guardado en el repositorio central con trazabilidad total.',
+            title: 'Snapshot Local y Versionado en GitHub',
+            desc: 'Copia empotrada en la app (assets/json/) y respaldo histórico completo del código y catálogo en repositorio privado.',
             icon: Icons.history_rounded,
             color: const Color(0xFFF59E0B),
           ),
@@ -2043,6 +2043,27 @@ class _BackupsSecuritySection extends StatelessWidget {
             color: const Color(0xFF6366F1),
           ),
           const SizedBox(height: 16),
+
+          // Acceso directo a Bitácora Inmutable, Papelera y Respaldos en la Nube
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () => context.push('/admin-audit-trash'),
+              icon: const Icon(Icons.restore_from_trash_rounded, size: 20),
+              label: Text(
+                'Abrir Bitácora, Papelera y Respaldos en la Nube',
+                style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13.5),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0EA5E9),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                elevation: 3,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
 
           // Botón de Exportación de Respaldo
           SizedBox(

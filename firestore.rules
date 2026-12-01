@@ -14,6 +14,16 @@ service cloud.firestore {
       );
     }
 
+    // ── Función para validar que el usuario sea Super-Administrador ────────
+    function isSuperAdmin() {
+      return request.auth != null
+        && 'email' in request.auth.token
+        && request.auth.token.email in [
+          'admin@himnario.com',
+          'david@himnario.com'
+        ];
+    }
+
     // ── Setlists (locales, solo compatibilidad migración) ──────────────────
     match /setlists/{docId} {
       allow read, write: if true;
@@ -229,6 +239,102 @@ service cloud.firestore {
         allow create: if isUserSyncOwner(userId) && isValidUserSyncData(userId);
         allow update: if isUserSyncOwner(userId) && isValidUserSyncUpdate(userId);
       }
+    }
+
+    // ── Registro de Auditoría Inmutable (audit_logs) ───────────────────────
+    // Assumed Data Model — Collection: audit_logs/{logId}
+    // Document ID: Firestore auto-generated ID
+    // Reglas de acceso:
+    //   - Lectura: solo Administradores (isAdmin()).
+    //   - Creación: solo Administradores con esquema estricto validado (isValidAuditLogCreate()).
+    //   - Actualización / Eliminación: DENEGADO SIEMPRE (100% inmutable, anti-sabotaje).
+    // Campos requeridos en creación:
+    //   - action: string in ['create', 'update', 'review', 'move', 'delete', 'restore']
+    //   - collection: string in ['iump', 'especiales', 'coros']
+    //   - hymnId: int
+    //   - hymnTitle: string (1..300)
+    //   - actorName: string (1..100)
+    //   - actorEmail: string (debe coincidir con request.auth.token.email)
+    //   - summary: string (1..500)
+    //   - timestamp: timestamp (debe coincidir con request.time; usar FieldValue.serverTimestamp())
+    // Campos opcionales en creación:
+    //   - previousSnapshot: map (<= 50 claves) o null
+    //   - targetCollection: string in ['iump', 'especiales', 'coros'] o null
+    //   - targetHymnId: int o null
+    function isValidAuditLogCreate() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'action', 'collection', 'hymnId', 'hymnTitle',
+          'actorName', 'actorEmail', 'summary', 'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'action', 'collection', 'hymnId', 'hymnTitle',
+          'actorName', 'actorEmail', 'summary', 'timestamp',
+          'previousSnapshot', 'targetCollection', 'targetHymnId'
+        ])
+        && data.action in ['create', 'update', 'review', 'move', 'delete', 'restore']
+        && data.collection in ['iump', 'especiales', 'coros']
+        && data.hymnId is int
+        && data.hymnTitle is string && data.hymnTitle.size() >= 1 && data.hymnTitle.size() <= 300
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
+        && data.actorEmail is string && data.actorEmail == request.auth.token.email
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && data.timestamp is timestamp && data.timestamp == request.time
+        && (!('previousSnapshot' in data) || data.previousSnapshot == null || (data.previousSnapshot is map && data.previousSnapshot.size() <= 50))
+        && (!('targetCollection' in data) || data.targetCollection == null || data.targetCollection in ['iump', 'especiales', 'coros'])
+        && (!('targetHymnId' in data) || data.targetHymnId == null || data.targetHymnId is int);
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidAuditLogCreate();
+      allow update, delete: if false;
+    }
+
+    // ── Papelera de Himnos Eliminados (deleted_hymns) ──────────────────────
+    // Assumed Data Model — Collection: deleted_hymns/{trashId}
+    // Document ID: Firestore auto-generated ID
+    // Reglas de acceso:
+    //   - Lectura: solo Administradores (isAdmin()).
+    //   - Creación: solo Administradores con esquema estricto validado (isValidDeletedHymnCreate()).
+    //   - Actualización: DENEGADO SIEMPRE (respaldo archivado inmutable).
+    //   - Eliminación: SOLO Super-Administradores (isSuperAdmin()) al restaurar o purgar.
+    // Campos requeridos en creación:
+    //   - originalCollection: string in ['iump', 'especiales', 'coros']
+    //   - originalId: int
+    //   - title: string (1..300)
+    //   - deletedBy: string (1..100)
+    //   - deletedByEmail: string (debe coincidir con request.auth.token.email)
+    //   - deletedAt: timestamp (debe coincidir con request.time; usar FieldValue.serverTimestamp())
+    //   - hymnData: map (1..50 claves con el respaldo completo del himno)
+    // Campos opcionales en creación:
+    //   - reason: string (<= 500) o null
+    function isValidDeletedHymnCreate() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'originalCollection', 'originalId', 'title',
+          'deletedBy', 'deletedByEmail', 'deletedAt', 'hymnData'
+        ])
+        && data.keys().hasOnly([
+          'originalCollection', 'originalId', 'title',
+          'deletedBy', 'deletedByEmail', 'deletedAt', 'hymnData',
+          'reason'
+        ])
+        && data.originalCollection in ['iump', 'especiales', 'coros']
+        && data.originalId is int
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.deletedBy is string && data.deletedBy.size() >= 1 && data.deletedBy.size() <= 100
+        && data.deletedByEmail is string && data.deletedByEmail == request.auth.token.email
+        && data.deletedAt is timestamp && data.deletedAt == request.time
+        && data.hymnData is map && data.hymnData.size() > 0 && data.hymnData.size() <= 50
+        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 500));
+    }
+
+    match /deleted_hymns/{trashId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidDeletedHymnCreate();
+      allow update: if false;
+      allow delete: if isSuperAdmin();
     }
   }
 }

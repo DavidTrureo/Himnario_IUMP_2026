@@ -18,6 +18,7 @@ import '../../features/hymns/presentation/hymn_scanner_screen.dart';
 import '../../features/hymns/presentation/admin_suggestions_screen.dart';
 import '../../features/hymns/presentation/admin_devices_screen.dart';
 import '../../features/hymns/presentation/admin_dashboard_screen.dart';
+import '../../features/hymns/presentation/admin_audit_trash_screen.dart';
 import '../../features/hymns/presentation/hymn_tv_receiver_screen.dart';
 import '../../features/hymns/presentation/tv_remote_control_screen.dart';
 import '../../features/hymns/presentation/add_hymn_screen.dart';
@@ -248,6 +249,14 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) {
         final filter = state.uri.queryParameters['filter'] ?? 'all';
         return AdminDevicesScreen(initialFilter: filter);
+      },
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: '/admin-audit-trash',
+      builder: (context, state) {
+        final tab = int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
+        return AdminAuditTrashScreen(initialTab: tab);
       },
     ),
     GoRoute(

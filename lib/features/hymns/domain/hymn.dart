@@ -9,6 +9,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../core/services/local_hymn_storage_service.dart';
 import '../../../core/services/suggestion_tracking_service.dart';
+import '../../../core/services/hymn_audit_service.dart';
 
 class Hymn {
   final int id;
@@ -1497,6 +1498,12 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       'lastEditedAt': resolvedLastEditedAt,
     };
     
+    // Capturar instantánea previa antes de sobrescribir (para poder revertir cambios en 1 toque)
+    final existingBeforeSave = (!isNew && state.hasValue)
+        ? state.value!.where((h) => h.id == id).firstOrNull
+        : null;
+    final Map<String, dynamic>? previousSnapshot = existingBeforeSave?.toJson();
+
     // Actualización optimista inmediata en memoria (0 ms)
     final updatedHymn = Hymn(
       id: id,
@@ -1530,6 +1537,17 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     // Persistir en Firestore en segundo plano (sin bloquear la interfaz)
     firestore.collection(collection).doc(id.toString()).set(data).then((_) {
       ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
+      HymnAuditService.recordAction(
+        action: isNew ? 'create' : 'update',
+        collection: collection,
+        hymnId: id,
+        hymnTitle: title.trim().toUpperCase(),
+        actorName: resolvedLastEditedBy,
+        summary: isNew
+            ? 'Creó nuevo canto oficial'
+            : 'Editó canto (letra, acordes, tono o multimedia)',
+        previousSnapshot: previousSnapshot,
+      );
     }).catchError((e) {
       ref.read(databaseStatusProvider.notifier).setStatus('Offline: $e');
     });
@@ -1543,8 +1561,12 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
   /// Alterna o establece el estado de revisión de un canto con timestamp y auditor exacto
   Future<void> setHymnReviewed(int id, {required bool isReviewed, String? adminName}) async {
     final nowIso = isReviewed ? DateTime.now().toIso8601String() : null;
-    final reviewer = isReviewed ? (adminName ?? (ref.read(currentAdminNameProvider) ?? 'Admin')) : null;
+    final actor = adminName ?? (ref.read(currentAdminNameProvider) ?? 'Admin');
+    final reviewer = isReviewed ? actor : null;
     final firestore = FirebaseFirestore.instance;
+    final existingTitle = state.hasValue
+        ? (state.value!.where((h) => h.id == id).firstOrNull?.title ?? 'Canto #$id')
+        : 'Canto #$id';
     
     // Actualización optimista inmediata en memoria (0 ms)
     if (state.hasValue) {
@@ -1569,6 +1591,16 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
         'reviewedBy': reviewer,
       }, SetOptions(merge: true));
       ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
+      await HymnAuditService.recordAction(
+        action: 'review',
+        collection: collection,
+        hymnId: id,
+        hymnTitle: existingTitle,
+        actorName: actor,
+        summary: isReviewed
+            ? 'Firmó canto como revisado oficial'
+            : 'Retiró firma de revisión (marcado pendiente)',
+      );
     } catch (e) {
       ref.read(databaseStatusProvider.notifier).setStatus('Offline: $e');
       rethrow;
@@ -1617,11 +1649,58 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     return idToSave;
   }
 
-  // Eliminar
-  Future<void> deleteHymn(int id) async {
+  // Eliminar (Archiva primero en Papelera `deleted_hymns` y registra log inmutable en `audit_logs`)
+  Future<void> deleteHymn(int id, {String? reason}) async {
     final firestore = FirebaseFirestore.instance;
+    final actor = ref.read(currentAdminNameProvider) ?? 'Admin';
     try {
-      await firestore.collection(collection).doc(id.toString()).delete();
+      // 1. Obtener instantánea completa desde Firestore (o estado local) ANTES de borrar
+      final docRef = firestore.collection(collection).doc(id.toString());
+      Map<String, dynamic>? snapshotData;
+      try {
+        final docSnap = await docRef.get();
+        if (docSnap.exists && docSnap.data() != null) {
+          snapshotData = Map<String, dynamic>.from(docSnap.data()!);
+        }
+      } catch (_) {}
+
+      if (snapshotData == null && state.hasValue) {
+        final localHymn = state.value!.where((h) => h.id == id).firstOrNull;
+        if (localHymn != null) {
+          snapshotData = localHymn.toJson();
+        }
+      }
+
+      final deletedTitle =
+          (snapshotData?['title'] ?? 'Canto #$id').toString().trim().toUpperCase();
+
+      // 2. Respaldar obligatoriamente en la Papelera (`deleted_hymns`) antes de eliminar
+      if (snapshotData != null) {
+        await HymnAuditService.archiveDeletedHymn(
+          collection: collection,
+          hymnId: id,
+          title: deletedTitle,
+          hymnData: snapshotData,
+          deletedBy: actor,
+          reason: reason,
+        );
+      }
+
+      // 3. Registrar evento inmutable en `audit_logs`
+      await HymnAuditService.recordAction(
+        action: 'delete',
+        collection: collection,
+        hymnId: id,
+        hymnTitle: deletedTitle,
+        actorName: actor,
+        summary: reason != null && reason.trim().isNotEmpty
+            ? 'Eliminó canto (enviado a Papelera): ${reason.trim()}'
+            : 'Eliminó canto (enviado a Papelera de recuperación)',
+        previousSnapshot: snapshotData,
+      );
+
+      // 4. Eliminar del catálogo activo
+      await docRef.delete();
       await SuggestionTrackingService.cleanupSuggestionsForDeletedHymn(
         collection: collection,
         id: id,
@@ -1640,6 +1719,8 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
   // Trasladar/Mover a otro contenedor
   Future<void> moveHymnTo(Hymn hymn, String targetCollection) async {
     final firestore = FirebaseFirestore.instance;
+    final actor = ref.read(currentAdminNameProvider) ?? 'Admin';
+    final previousSnapshot = hymn.toJson();
     
     // Forzar carga de la colección de destino para tener la lista de cantos actualizada
     final targetHymns = await ref.read(hymnsProvider(targetCollection).future);
@@ -1669,6 +1750,9 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       'category': hymn.category,
       'sheetMusicUrls': hymn.sheetMusicUrls,
       'reviewedAt': hymn.reviewedAt,
+      'reviewedBy': hymn.reviewedBy,
+      'lastEditedBy': actor,
+      'lastEditedAt': DateTime.now().toIso8601String(),
     };
     
     // Actualización optimista de la colección destino (previene sobreescrituras en movimientos rápidos)
@@ -1692,6 +1776,19 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       
       // Eliminar de la colección origen
       await firestore.collection(collection).doc(hymn.id.toString()).delete();
+
+      // Registrar traslado inmutable en `audit_logs`
+      await HymnAuditService.recordAction(
+        action: 'move',
+        collection: collection,
+        hymnId: hymn.id,
+        hymnTitle: hymn.title.trim().toUpperCase(),
+        actorName: actor,
+        summary: 'Movió canto de $collection a $targetCollection (#$nextId)',
+        previousSnapshot: previousSnapshot,
+        targetCollection: targetCollection,
+        targetHymnId: nextId,
+      );
 
       // Mantener sincronizada cualquier sugerencia aprobada vinculada a este canto
       await SuggestionTrackingService.updateSuggestionsForMovedHymn(
