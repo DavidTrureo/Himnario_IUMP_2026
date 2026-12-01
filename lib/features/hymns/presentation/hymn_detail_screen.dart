@@ -5306,7 +5306,12 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: ['', '/DO', '/RE', '/MI', '/FA', '/SOL', '/LA', '/SI', '/DO#', '/FA#', '/SOL#'].map((b) {
+                      children: [
+                        '',
+                        '/DO', '/RE', '/MI', '/FA', '/SOL', '/LA', '/SI',
+                        '/DO#', '/RE#', '/FA#', '/SOL#', '/LA#',
+                        '/REb', '/MIb', '/SOLb', '/LAb', '/SIb',
+                      ].map((b) {
                         final isSel = selectedSlash == b;
                         return ChoiceChip(
                           label: Text(b.isEmpty ? 'Sin Bajo' : b),
