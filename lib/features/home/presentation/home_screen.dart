@@ -20,6 +20,7 @@ import '../../../core/widgets/app_music_icons.dart';
 import '../../history/presentation/recent_hymns_provider.dart';
 import '../../history/presentation/widgets/recent_hymns_section.dart';
 import '../../../core/services/cloud_user_sync_service.dart';
+import '../../../core/widgets/global_announcement_banner.dart';
 
 class AdminTapCountNotifier extends Notifier<int> {
   @override
@@ -368,6 +369,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         padding: const EdgeInsets.only(bottom: 120),
                         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
                         children: [
+                          const GlobalAnnouncementBanner(),
                           if (ref.watch(recentHymnsWithHymnProvider).isNotEmpty) ...[
                             const RecentHymnsSection(),
                             const SizedBox(height: 20),
