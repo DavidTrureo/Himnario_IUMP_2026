@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../domain/hymn.dart';
 import 'hymn_list_screen.dart';
+import '../../../core/services/global_banner_service.dart';
 
 FirebaseFirestore? _safeFirestore() {
   try {
@@ -383,6 +384,19 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                             totalHymns: allHymns.length,
                             onExportBackup: () => _exportCatalogBackup(context, allHymns),
                           ),
+                          const SizedBox(height: 22),
+
+                          // Módulo: Aviso / Banner Global Inteligente en Inicio
+                          Text(
+                            'Comunicación y Aviso Global',
+                            style: GoogleFonts.outfit(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white : Colors.black87,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          _GlobalBannerControlSection(isDark: isDark),
                           const SizedBox(height: 22),
 
                           // Módulo 1: Gestión de Cantos & Sugerencias IA
@@ -2149,6 +2163,497 @@ class _BackupsSecuritySection extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GlobalBannerControlSection extends ConsumerWidget {
+  final bool isDark;
+
+  const _GlobalBannerControlSection({required this.isDark});
+
+  String _formatDate(DateTime? dt) {
+    if (dt == null) return 'Sin vencimiento';
+    final l = dt.toLocal();
+    final d = l.day.toString().padLeft(2, '0');
+    final m = l.month.toString().padLeft(2, '0');
+    final hh = l.hour.toString().padLeft(2, '0');
+    final mm = l.minute.toString().padLeft(2, '0');
+    return '$d/$m/${l.year} $hh:$mm';
+  }
+
+  Future<void> _openBannerEditorModal(
+    BuildContext context,
+    WidgetRef ref,
+    GlobalBannerConfig? existing,
+  ) async {
+    final currentVersion =
+        ref.read(currentAppVersionProvider).asData?.value ?? '';
+    String selectedType = existing?.type ?? 'update';
+    int selectedDays = 3;
+
+    final titleCtrl = TextEditingController(
+      text: existing?.active == true
+          ? existing!.title
+          : 'Nueva versión disponible',
+    );
+    final msgCtrl = TextEditingController(
+      text: existing?.active == true
+          ? existing!.message
+          : 'Actualiza el Himnario en Google Play para disfrutar las últimas mejoras en acordes y estabilidad.',
+    );
+    final minVersionCtrl = TextEditingController(
+      text: existing?.active == true
+          ? (existing!.minAppVersion ?? '')
+          : currentVersion,
+    );
+    final urlCtrl = TextEditingController(
+      text: existing?.active == true
+          ? (existing!.actionUrl ?? '')
+          : GlobalBannerService.playStoreUrl,
+    );
+    final actionLabelCtrl = TextEditingController(
+      text: existing?.active == true
+          ? (existing!.actionLabel ?? '')
+          : 'Actualizar',
+    );
+
+    bool saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 24 + bottomInset),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.white24 : Colors.black12,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Publicar Aviso Global en Inicio',
+                      style: GoogleFonts.outfit(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Aparece solo en Inicio, es descartable con ✕ y se vence automáticamente para nunca molestar en el culto.',
+                      style: GoogleFonts.nunito(
+                        fontSize: 12.5,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Tipo de aviso:',
+                      style: GoogleFonts.outfit(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Actualización Play'),
+                          selected: selectedType == 'update',
+                          onSelected: (_) => setModalState(() {
+                            selectedType = 'update';
+                            if (titleCtrl.text.trim().isEmpty ||
+                                titleCtrl.text == 'Aviso de la Iglesia' ||
+                                titleCtrl.text == 'Novedades del Himnario') {
+                              titleCtrl.text = 'Nueva versión disponible';
+                            }
+                            urlCtrl.text = GlobalBannerService.playStoreUrl;
+                            actionLabelCtrl.text = 'Actualizar';
+                            if (minVersionCtrl.text.trim().isEmpty) {
+                              minVersionCtrl.text = currentVersion;
+                            }
+                          }),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Informativo'),
+                          selected: selectedType == 'info',
+                          onSelected: (_) => setModalState(() {
+                            selectedType = 'info';
+                            if (titleCtrl.text == 'Nueva versión disponible' ||
+                                titleCtrl.text == 'Aviso de la Iglesia') {
+                              titleCtrl.text = 'Novedades del Himnario';
+                            }
+                            urlCtrl.clear();
+                            actionLabelCtrl.clear();
+                            minVersionCtrl.clear();
+                          }),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Evento / Culto'),
+                          selected: selectedType == 'event',
+                          onSelected: (_) => setModalState(() {
+                            selectedType = 'event';
+                            if (titleCtrl.text == 'Nueva versión disponible' ||
+                                titleCtrl.text == 'Novedades del Himnario') {
+                              titleCtrl.text = 'Aviso de la Iglesia';
+                            }
+                            urlCtrl.clear();
+                            actionLabelCtrl.clear();
+                            minVersionCtrl.clear();
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: titleCtrl,
+                      maxLength: 70,
+                      decoration: const InputDecoration(
+                        labelText: 'Título corto',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: msgCtrl,
+                      maxLength: 220,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Mensaje del aviso',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    if (selectedType == 'update') ...[
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: minVersionCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Solo mostrar a versiones menores que (ej. 1.0.84)',
+                          helperText: 'Quienes ya tengan esta versión o superior NO verán el aviso.',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: urlCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Enlace del botón (Google Play)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Text(
+                      'Caducidad automática:',
+                      style: GoogleFonts.outfit(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final opt in const [
+                          (1, '24 horas'),
+                          (3, '3 días'),
+                          (7, '7 días'),
+                          (14, '14 días'),
+                        ])
+                          ChoiceChip(
+                            label: Text(opt.$2),
+                            selected: selectedDays == opt.$1,
+                            onSelected: (_) =>
+                                setModalState(() => selectedDays = opt.$1),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                if (titleCtrl.text.trim().isEmpty &&
+                                    msgCtrl.text.trim().isEmpty) {
+                                  return;
+                                }
+                                setModalState(() => saving = true);
+                                try {
+                                  final actor =
+                                      ref.read(currentAdminNameProvider) ?? 'Admin';
+                                  await GlobalBannerService.publishBanner(
+                                    title: titleCtrl.text,
+                                    message: msgCtrl.text,
+                                    type: selectedType,
+                                    actorName: actor,
+                                    minAppVersion: minVersionCtrl.text,
+                                    actionUrl: urlCtrl.text,
+                                    actionLabel: actionLabelCtrl.text,
+                                    duration: Duration(days: selectedDays),
+                                  );
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Aviso global publicado en Inicio (descartable y con vencimiento automático).',
+                                        ),
+                                        backgroundColor: Color(0xFF10B981),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  setModalState(() => saving = false);
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('Error al publicar aviso: $e'),
+                                        backgroundColor: Colors.redAccent,
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                        icon: saving
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.campaign_rounded, size: 19),
+                        label: Text(
+                          saving ? 'Publicando...' : 'Publicar Aviso Global',
+                          style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0EA5E9),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    titleCtrl.dispose();
+    msgCtrl.dispose();
+    minVersionCtrl.dispose();
+    urlCtrl.dispose();
+    actionLabelCtrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final banner = ref.watch(globalBannerProvider).asData?.value;
+    final now = DateTime.now();
+    final isEffectivelyActive = banner != null &&
+        banner.active &&
+        (banner.expiresAt == null || now.isBefore(banner.expiresAt!));
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isEffectivelyActive
+              ? const Color(0xFF10B981).withValues(alpha: 0.4)
+              : (isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.black.withValues(alpha: 0.06)),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.campaign_rounded,
+                  color: Color(0xFF0EA5E9),
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Banner / Aviso Global en Inicio',
+                      style: GoogleFonts.outfit(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                    Text(
+                      'Sutil, descartable con ✕ y con filtro de versión',
+                      style: GoogleFonts.nunito(
+                        fontSize: 12,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                decoration: BoxDecoration(
+                  color: (isEffectivelyActive ? const Color(0xFF10B981) : Colors.grey)
+                      .withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  isEffectivelyActive ? 'ACTIVO' : 'APAGADO',
+                  style: GoogleFonts.outfit(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                    color: isEffectivelyActive
+                        ? const Color(0xFF10B981)
+                        : (isDark ? Colors.white54 : Colors.black45),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (isEffectivelyActive) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.04)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    banner.title.isNotEmpty ? banner.title : '(Sin título)',
+                    style: GoogleFonts.outfit(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  if (banner.message.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      banner.message,
+                      style: GoogleFonts.nunito(
+                        fontSize: 12.5,
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  Text(
+                    'Vence: ${_formatDate(banner.expiresAt)}${banner.minAppVersion != null ? ' · Solo < v${banner.minAppVersion}' : ''}',
+                    style: GoogleFonts.nunito(
+                      fontSize: 11.5,
+                      color: isDark ? Colors.white54 : Colors.black45,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => _openBannerEditorModal(context, ref, banner),
+                  icon: const Icon(Icons.edit_notifications_rounded, size: 18),
+                  label: Text(
+                    isEffectivelyActive ? 'Editar Aviso' : 'Crear Aviso Global',
+                    style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0EA5E9),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+              if (isEffectivelyActive) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final actor = ref.read(currentAdminNameProvider) ?? 'Admin';
+                    await GlobalBannerService.deactivateBanner(actorName: actor);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Aviso global apagado para todos los usuarios.'),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.visibility_off_rounded, size: 17),
+                  label: const Text('Apagar'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.redAccent,
+                    side: const BorderSide(color: Colors.redAccent),
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),
