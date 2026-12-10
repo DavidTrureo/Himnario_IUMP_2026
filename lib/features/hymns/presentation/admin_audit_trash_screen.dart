@@ -245,17 +245,21 @@ class _AdminAuditTrashScreenState extends ConsumerState<AdminAuditTrashScreen>
     final prevTitle = (prev['title'] ?? entry.hymnTitle).toString();
     final prevTone = (prev['tone'] ?? prev['toneNote'] ?? '').toString();
     final prevLyrics = (prev['lyrics'] ?? '').toString();
+    final scrollController = ScrollController();
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          'Versión anterior del canto',
-          style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
-        ),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
+      builder: (ctx) {
+        final maxLyricsHeight =
+            (MediaQuery.of(ctx).size.height * 0.48).clamp(200.0, 480.0);
+
+        return AlertDialog(
+          title: Text(
+            'Versión anterior del canto',
+            style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+          ),
+          content: SizedBox(
+            width: 440,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -275,38 +279,48 @@ class _AdminAuditTrashScreenState extends ConsumerState<AdminAuditTrashScreen>
                     style: GoogleFonts.outfit(fontSize: 12, color: const Color(0xFF0EA5E9)),
                   ),
                 const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    prevLyrics.length > 600
-                        ? '${prevLyrics.substring(0, 600)}...'
-                        : prevLyrics,
-                    style: GoogleFonts.nunito(fontSize: 12.5, height: 1.35),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxLyricsHeight),
+                  child: Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Scrollbar(
+                      controller: scrollController,
+                      thumbVisibility: true,
+                      child: SingleChildScrollView(
+                        controller: scrollController,
+                        padding: const EdgeInsets.fromLTRB(12, 10, 14, 12),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        child: SelectableText(
+                          prevLyrics.isEmpty ? '(Sin letra guardada)' : prevLyrics,
+                          style: GoogleFonts.nunito(fontSize: 12.5, height: 1.4),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cerrar'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.settings_backup_restore_rounded, size: 18),
-            label: const Text('Revertir a esta versión'),
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0EA5E9)),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cerrar'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(ctx, true),
+              icon: const Icon(Icons.settings_backup_restore_rounded, size: 18),
+              label: const Text('Revertir a esta versión'),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0EA5E9)),
+            ),
+          ],
+        );
+      },
     );
+    scrollController.dispose();
     if (confirmed != true) return;
 
     try {
