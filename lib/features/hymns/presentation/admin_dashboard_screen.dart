@@ -554,12 +554,16 @@ class _AdminHeaderCard extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    Text(
-                      activeAdminName,
-                      style: GoogleFonts.outfit(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : Colors.black87,
+                    Flexible(
+                      child: Text(
+                        activeAdminName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -1943,25 +1947,30 @@ class _StorageCapacitySection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              freeText,
-              style: GoogleFonts.nunito(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF10B981),
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              Text(
+                freeText,
+                style: GoogleFonts.nunito(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF10B981),
+                ),
               ),
-            ),
-            Text(
-              totalText,
-              style: GoogleFonts.nunito(
-                fontSize: 11.5,
-                color: isDark ? Colors.white54 : Colors.black45,
+              Text(
+                totalText,
+                style: GoogleFonts.nunito(
+                  fontSize: 11.5,
+                  color: isDark ? Colors.white54 : Colors.black45,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
