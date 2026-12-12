@@ -33,23 +33,23 @@ const List<_GuideSlide> _kGuideSlides = [
         'Accede al repertorio oficial de la IUMP al instante, 100% disponible sin conexión a internet durante el servicio.',
     bullets: [
       'Búsqueda inteligente: encuentra cantos por número, título, frases de la letra o temática con IA (ej: "fe en la prueba", "Pedro en el mar").',
-      'Himnario Oficial IUMP, Alabanzas Especiales y Coros de Avivamiento completos y offline.',
+      'Himnario Oficial IUMP, Alabanzas Especiales y Coros de Avivamiento completos y disponibles offline en la app móvil.',
       'Historial Inteligente en Inicio: retoma al instante los cantos entonados en el culto con el tono musical que utilizaste.',
-      'Favoritos instantáneos: guarda y organiza tus himnos y alabanzas predilectos con un solo toque.',
+      'Favoritos sincronizados: guarda y organiza tus himnos y alabanzas predilectos con un solo toque.',
     ],
     icon: Icons.auto_awesome_rounded,
     accentColor: Color(0xFF38BDF8),
   ),
   _GuideSlide(
-    audience: 'Lectura en el Altar y Coro',
-    title: 'Lectura fluida y Modo Atril',
+    audience: 'Lectura y Audio en el Culto',
+    title: 'Modo Atril y Reproductor de Audio',
     description:
-        'Diseñado para cantar y ministrar con total comodidad en el púlpito, coro o bancas sin toques accidentales.',
+        'Diseñado para ministrar en el púlpito o ensayar en casa con lectura cómoda y pistas demostrativas.',
     bullets: [
-      'Navegación por deslizamiento: desliza a la izquierda o derecha para pasar al canto anterior o siguiente con suavidad.',
-      'Fijar canto en pantalla: bloquea el gesto táctil cuando estés en el púlpito para evitar cambios involuntarios de página.',
-      'Modo Atril / Culto: lectura a pantalla completa sin distracciones, con autoscroll manos libres y velocidades lentas desde 0.2x hasta 2.0x.',
-      'Ajuste personalizado de tamaño de letra y brillo, memorizados automáticamente para proteger tu vista.',
+      'Navegación fluida y Fijar canto: desliza para cambiar de canto o bloquea el gesto táctil en el púlpito para evitar toques accidentales.',
+      'Modo Atril / Culto: lectura a pantalla completa sin distracciones, con autoscroll manos libres (0.2x a 2.0x), brillo y tamaño de letra memorizados.',
+      'Audios demostrativos y YouTube: escucha la melodía oficial o pistas vinculadas directamente desde cada canto para aprender o ensayar.',
+      'Mini-Reproductor flotante: continúa escuchando el audio mientras navegas por el catálogo o buscas el siguiente canto.',
     ],
     icon: Icons.menu_book_rounded,
     accentColor: Color(0xFF818CF8),
@@ -58,12 +58,12 @@ const List<_GuideSlide> _kGuideSlides = [
     audience: 'Músicos, Coro y Directores',
     title: 'Partituras HD, Acordes y Diagramas',
     description:
-        'Herramientas profesionales para ensayar, transportar tonalidades y visualizar partituras musicales oficiales.',
+        'Herramientas musicales completas para ensayar, transportar tonalidades y visualizar partituras oficiales.',
     bullets: [
-      'Visor de Partituras Oficiales: previsualización de alta definición de la música original de cada alabanza y coro.',
-      'Zoom interactivo y paginación: pellizca o haz doble toque para ampliar notas y compases con navegación por páginas.',
-      'Diagramas de Acordes al instante: toca cualquier acorde en la letra para ver la posición exacta en guitarra y teclas de piano.',
-      'Transposición y Metrónomo: transporta tonos en semitonos (+/-) al vuelo y ensaya con guía de tempo visual y auditiva.',
+      'Visor de Partituras HD: previsualización nítida con zoom por pellizco, doble toque y navegación por páginas.',
+      'Diagramas de Acordes completos: toca cualquier acorde en la letra —incluidos acordes compuestos con bajo invertido como FA#7/LA#— para ver su posición exacta.',
+      'Guitarra dinámica y Piano de 2 octavas: visualiza cejillas y digitaciones en guitarra o inversiones reales en piano con la nota del bajo resaltada.',
+      'Transposición y Metrónomo: transporta tonos en semitonos (+/-) al vuelo (incluso bajos compuestos) y ensaya con pulso visual y auditivo.',
     ],
     icon: Icons.queue_music_rounded,
     accentColor: Color(0xFF10B981),
@@ -90,8 +90,8 @@ const List<_GuideSlide> _kGuideSlides = [
     bullets: [
       'Modo Director con Código QR: genera una sala en vivo para que el coro y los músicos se sincronicen al instante desde el altar.',
       'Sincronización en tiempo real: los dispositivos conectados siguen automáticamente el cambio de cantos y el avance de estrofas.',
-      'Listas de Culto (Setlists): organiza el programa completo de alabanzas del domingo, expórtalo a PDF o compártelo en la nube.',
-      'Himnario Web Oficial: enlace interactivo universal accesible desde navegadores en computadoras o iPhone sin instalar nada.',
+      'Listas de Culto (Setlists): organiza el programa completo de alabanzas del domingo, expórtalo a PDF o respáldalo en la nube.',
+      'Himnario Web Oficial: accede desde cualquier computador o iPhone en himnario-vito-2026.web.app sin instalar nada.',
     ],
     icon: Icons.qr_code_scanner_rounded,
     accentColor: Color(0xFFEAB308),
@@ -100,42 +100,56 @@ const List<_GuideSlide> _kGuideSlides = [
     audience: 'Multimedia y Pantallas Gigantes',
     title: 'Las 2 Formas de Proyectar (PC vs TV)',
     description:
-        'Proyecta las letras en el templo con dos métodos adaptados a la tecnología de tu congregación.',
+        'Proyecta las letras en el templo con dos métodos adaptados al equipamiento de tu congregación.',
     bullets: [
-      'Modo 1: Proyector Directo (PC/Mac/OBS): ideal con cable HDMI. Desde el canto elige "Modo Proyector (PC/Mac)" y pulsa "Despegar Proyector" para abrir una ventana limpia en la segunda pantalla.',
-      'Modo 2: Control Remoto en Vivo (Smart TV): ideal para proyectar sin cables. En la TV abre himnario-vito-2026.web.app/tv, mira el código de 4 dígitos y contrólalo desde tu celular caminando por el templo.',
-      'Ventana Despegada Independiente: proyección 100% limpia sin barras, menús ni botones visibles para la congregación.',
-      'Pantalla Negra (Blackout) en 1 toque: oculta la letra al instante durante la oración o la predicación sin apagar el proyector.',
+      'Modo 1 · Proyector Directo (PC/Mac/HDMI/OBS): abre el canto en la Web, elige "Modo Proyector (PC/Mac)" y pulsa "Despegar Proyector" para mover una ventana 100% limpia a la segunda pantalla.',
+      'Atajos de teclado en cabina: avanza o retrocede estrofas con las flechas (← → ↑ ↓), Espacio o RePág/AvPág, y presiona Esc para salir.',
+      'Modo 2 · Control Remoto (Smart TV sin cables): abre himnario-vito-2026.web.app/tv en la pantalla, ingresa el código de 4 dígitos en tu celular y dirige desde cualquier lugar del templo.',
+      'Pantalla Negra (Blank) en 1 toque: oculta la letra al instante durante la oración o la predicación sin apagar el proyector.',
     ],
     icon: Icons.tv_rounded,
     accentColor: Color(0xFF0EA5E9),
   ),
   _GuideSlide(
-    audience: 'Edición y Asistencia IA',
-    title: 'Escáner IA, Corrector y Secciones',
+    audience: 'Inteligencia Artificial · Ortografía',
+    title: 'Cómo funciona el Corrector IA',
     description:
-        'Digitaliza cantos físicos y perfecciona las letras con herramientas avanzadas de inteligencia artificial.',
+        'Pule tildes, mayúsculas y puntuación de cualquier canto respetando fielmente la letra original y los acordes.',
     bullets: [
-      'Escáner Inteligente con IA: toma una foto a cualquier cancionero o papel impreso y transcríbelo con letra y acordes limpios.',
-      'Corrector Ortográfico con IA: detecta y corrige automáticamente tildes, mayúsculas, puntuación y rima litúrgica.',
-      'Nuevas indicaciones litúrgicas: soporte oficial para secciones de "Recitado", "Pre-coro" y estrofas numeradas (1, 2, 3...).',
-      'Auditoría y sugerencias: envía nuevos cantos o mejoras al catálogo para revisión y aprobación del administrador.',
+      'Motor híbrido (IA + Offline): la IA en servidor oficial (Gemini) analiza el contexto completo bajo reglas RAE y criterio bíblico Reina-Valera 1960, reforzada por un motor local offline.',
+      'Precisión litúrgica: aplica tildes verbales y diacríticas, mayúsculas en nombres de Dios/Deidad, minúsculas en pronombres y puntuación poética sin cortar ideas.',
+      'Acordes y estructura intactos: nunca borra ni mueve acordes ([SOL], [FA#7/LA#]), conserva etiquetas (CORO:, PUENTE:, RECITADO:, 1.) y no inventa ni altera la letra.',
+      'Vista previa obligatoria: antes de guardar, siempre ves la comparación exacta de cambios para decidir si aceptarlos o descartarlos.',
+    ],
+    icon: Icons.spellcheck_rounded,
+    accentColor: Color(0xFF8B5CF6),
+  ),
+  _GuideSlide(
+    audience: 'Inteligencia Artificial · Sugerencias',
+    title: 'Cómo sugerir nuevos cantos con IA',
+    description:
+        'Ayuda a enriquecer el himnario oficial: la IA te facilita buscar o digitalizar la letra y el equipo editorial la revisa.',
+    bullets: [
+      'Búsqueda Online con IA: si buscas un canto que aún no está en el himnario, la IA lo localiza en internet (con filtro automático que bloquea canciones seculares) para proponerlo en segundos.',
+      'Escáner Inteligente con IA: fotografía un himnario físico o papel impreso y la IA transcribe el título y las estrofas limpias automáticamente.',
+      'Revisión editorial y acordes oficiales: puedes pulir la ortografía con IA antes de enviar; luego el equipo administrador revisa (Antes vs. Después) y añade los acordes oficiales para mantener calidad musical.',
+      'Seguimiento transparente: consulta si tu aporte está Pendiente, Aprobado o Publicado en "Herramientas > Mis Sugerencias al Catálogo".',
     ],
     icon: Icons.auto_fix_high_rounded,
-    accentColor: Color(0xFF8B5CF6),
+    accentColor: Color(0xFFA855F7),
   ),
 ];
 
 const _GuideSlide _kAdminMetricsSlide = _GuideSlide(
   audience: 'Administración y Liderazgo',
-  title: 'Panel Ejecutivo y Métricas en Vivo',
+  title: 'Panel Ejecutivo, Auditoría y Blindaje',
   description:
-      'Supervisa la adopción congregacional, el repertorio oficial y la salud técnica de todo el ecosistema.',
+      'Control integral del himnario con trazabilidad por administrador, protección anti-sabotaje y métricas en vivo.',
   bullets: [
-    'Pulso del Himnario en Tiempo Real: total de instalaciones registradas, cantos catalogados y usuarios activos del último mes.',
-    'Ecosistema y Distribución: visualización proporcional de la comunidad en Android, iOS / iPad y la versión Himnario Web.',
-    'Salud y Retención Congregacional: índice de actividad continua que supera el 96% de fidelidad de uso en el culto.',
-    'Adopción de Versiones: control de actualizaciones con insignias inteligentes "OFICIAL AL DÍA" y auditoría técnica de dispositivos.',
+    'Perfiles independientes con PIN y Trazabilidad: cada administrador firma revisiones y cambios sincronizados al instante en todos los dispositivos.',
+    'Protección Anti-Sabotaje en 3 capas: Bitácora inmutable con opción "Ver versión anterior / Revertir", Papelera de reciclaje y Respaldo diario automático (03:00 AM) en bóveda privada.',
+    'Aviso / Banner Global inteligente: publica comunicados discretos en Inicio, descartables con ✕, con filtro por versión de app y vencimiento automático.',
+    'Métricas en Vivo y Panel de Escritorio: pulso de instalaciones, retención congregacional, adopción de versiones y tablero Bento de 2 columnas en PC/Mac e iPad.',
   ],
   icon: Icons.analytics_rounded,
   accentColor: Color(0xFF06B6D4),
@@ -223,8 +237,11 @@ class _FeatureGuideScreenState extends ConsumerState<FeatureGuideScreen> {
             ),
           ),
           SafeArea(
-            child: Column(
-              children: [
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 780),
+                child: Column(
+                  children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 16, 4),
                   child: Row(
@@ -466,10 +483,12 @@ class _FeatureGuideScreenState extends ConsumerState<FeatureGuideScreen> {
                           ),
                         ],
                       ),
-                    ],
+                      ],
+                    ),
                   ),
+                ],
                 ),
-              ],
+              ),
             ),
           ),
         ],
