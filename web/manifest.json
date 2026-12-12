@@ -1,12 +1,12 @@
 {
-    "name": "proyecto_himnario",
-    "short_name": "proyecto_himnario",
+    "name": "Himnario Oficial IUMP 2026",
+    "short_name": "Himnario IUMP",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#0F172A",
+    "theme_color": "#0F172A",
+    "description": "Himnario oficial multiplataforma de la Iglesia Unida Metodista Pentecostal: más de 2.990 cantos, acordes, diagramas de guitarra y piano, partituras HD, audio y proyección para el templo.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
