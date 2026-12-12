@@ -142,7 +142,7 @@ void main() {
 
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
-      expect(find.text('Lectura fluida y Modo Atril'), findsOneWidget);
+      expect(find.text('Modo Atril y Reproductor de Audio'), findsOneWidget);
 
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
@@ -151,6 +151,22 @@ void main() {
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
       expect(find.text('Partituras y PDF en Formato Carta'), findsOneWidget);
+
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Culto en Vivo y Modo Director QR'), findsOneWidget);
+
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Las 2 Formas de Proyectar (PC vs TV)'), findsOneWidget);
+
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cómo funciona el Corrector IA'), findsOneWidget);
+
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cómo sugerir nuevos cantos con IA'), findsOneWidget);
 
       await tester.tap(find.text('Cerrar'));
       await tester.pumpAndSettle();
