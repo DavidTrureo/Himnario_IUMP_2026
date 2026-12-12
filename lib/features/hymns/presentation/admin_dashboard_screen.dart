@@ -288,148 +288,194 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                       ),
                     ),
                   )
-                : Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 960),
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
-                        children: [
-                          // Encabezado de identidad Admin
-                          _AdminHeaderCard(
-                            isDark: isDark,
-                            appVersion: _appVersion,
-                          ),
-                          const SizedBox(height: 16),
+                : LayoutBuilder(
+                    builder: (context, viewportConstraints) {
+                      final isDesktop = viewportConstraints.maxWidth >= 960;
+                      final horizontalPad = isDesktop ? 32.0 : 18.0;
 
-                          // Banner Informativo de Blindaje 100% Gratuito (Plan Spark)
-                          _FreePlanSparkBanner(isDark: isDark),
-                          const SizedBox(height: 20),
-
-                          // KPIs en Vivo (Sugerencias, Dispositivos, Cantos)
-                          Text(
-                            'Pulso del Himnario en Tiempo Real',
-                            style: GoogleFonts.outfit(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
+                      Widget sectionBlock(String title, Widget child) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              style: GoogleFonts.outfit(
+                                fontSize: isDesktop ? 16.5 : 17,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : Colors.black87,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 12),
-                          _LiveKpiGrid(
-                            isDark: isDark,
-                            totalHymns: totalHymns,
-                            iumpCount: iumpList.length,
-                            espCount: espList.length,
-                            corosCount: corosList.length,
-                            acordesCount: acordesCount,
-                          ),
-                          const SizedBox(height: 22),
+                            const SizedBox(height: 12),
+                            child,
+                          ],
+                        );
+                      }
 
-                          // Módulo: Auditoría y Revisión de Cantos
-                          Text(
-                            'Auditoría y Verificación de Cantos',
-                            style: GoogleFonts.outfit(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _AuditProgressSection(
-                            isDark: isDark,
-                            reviewedCount: reviewedCount,
-                            pendingCount: pendingCount,
-                            totalCount: allHymns.length,
-                            progress: reviewProgress,
-                            davidCount: davidReviewedCount,
-                            mariaPazCount: mariaPazReviewedCount,
-                          ),
-                          const SizedBox(height: 22),
+                      final auditBlock = sectionBlock(
+                        'Auditoría y Verificación de Cantos',
+                        _AuditProgressSection(
+                          isDark: isDark,
+                          reviewedCount: reviewedCount,
+                          pendingCount: pendingCount,
+                          totalCount: allHymns.length,
+                          progress: reviewProgress,
+                          davidCount: davidReviewedCount,
+                          mariaPazCount: mariaPazReviewedCount,
+                        ),
+                      );
 
-                          // Módulo: Monitor de Capacidad de Bases de Datos y Almacenamiento
-                          Text(
-                            'Capacidad y Almacenamiento en la Nube',
-                            style: GoogleFonts.outfit(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _StorageCapacitySection(
-                            isDark: isDark,
-                            firestoreUsedMB: firestoreUsedMB,
-                            firestoreFreeMB: firestoreFreeMB,
-                            storageUsedMB: storageUsedMB,
-                            storageFreeMB: storageFreeMB,
-                            cloudStorageAudios: cloudStorageAudios,
-                            youtubeAudios: youtubeAudios,
-                            sheetMusicCount: sheetMusicCount,
-                            totalHymns: allHymns.length,
-                          ),
-                          const SizedBox(height: 22),
+                      final storageBlock = sectionBlock(
+                        'Capacidad y Almacenamiento en la Nube',
+                        _StorageCapacitySection(
+                          isDark: isDark,
+                          firestoreUsedMB: firestoreUsedMB,
+                          firestoreFreeMB: firestoreFreeMB,
+                          storageUsedMB: storageUsedMB,
+                          storageFreeMB: storageFreeMB,
+                          cloudStorageAudios: cloudStorageAudios,
+                          youtubeAudios: youtubeAudios,
+                          sheetMusicCount: sheetMusicCount,
+                          totalHymns: allHymns.length,
+                        ),
+                      );
 
-                          // Módulo: Respaldos de Seguridad y Protección contra Borrados
-                          Text(
-                            'Seguridad y Copias de Seguridad',
-                            style: GoogleFonts.outfit(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _BackupsSecuritySection(
-                            isDark: isDark,
-                            totalHymns: allHymns.length,
-                            onExportBackup: () => _exportCatalogBackup(context, allHymns),
-                          ),
-                          const SizedBox(height: 22),
+                      final backupsBlock = sectionBlock(
+                        'Seguridad y Copias de Seguridad',
+                        _BackupsSecuritySection(
+                          isDark: isDark,
+                          totalHymns: allHymns.length,
+                          onExportBackup: () => _exportCatalogBackup(context, allHymns),
+                        ),
+                      );
 
-                          // Módulo: Aviso / Banner Global Inteligente en Inicio
-                          Text(
-                            'Comunicación y Aviso Global',
-                            style: GoogleFonts.outfit(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _GlobalBannerControlSection(isDark: isDark),
-                          const SizedBox(height: 22),
+                      final bannerBlock = sectionBlock(
+                        'Comunicación y Aviso Global',
+                        _GlobalBannerControlSection(isDark: isDark),
+                      );
 
-                          // Módulo 1: Gestión de Cantos & Sugerencias IA
-                          Text(
-                            'Gestión de Contenido y Cantos',
-                            style: GoogleFonts.outfit(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _ContentManagementSection(
-                            isDark: isDark,
-                            acordesCount: acordesCount,
-                            totalHymns: totalHymns,
-                          ),
-                          const SizedBox(height: 22),
+                      final contentBlock = sectionBlock(
+                        'Gestión de Contenido y Cantos',
+                        _ContentManagementSection(
+                          isDark: isDark,
+                          acordesCount: acordesCount,
+                          totalHymns: totalHymns,
+                        ),
+                      );
 
-                          // Módulo 2: Telemetría y Dispositivos
-                          Text(
-                            'Dispositivos e Infraestructura',
-                            style: GoogleFonts.outfit(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
-                            ),
+                      final devicesBlock = sectionBlock(
+                        'Dispositivos e Infraestructura',
+                        _DevicesManagementSection(isDark: isDark),
+                      );
+
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: isDesktop ? 1380 : 960,
                           ),
-                          const SizedBox(height: 12),
-                          _DevicesManagementSection(isDark: isDark),
-                        ],
-                      ),
-                    ),
+                          child: ListView(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalPad,
+                              14,
+                              horizontalPad,
+                              40,
+                            ),
+                            children: [
+                              // Encabezado + Estado del Plan (lado a lado en escritorio)
+                              if (isDesktop)
+                                IntrinsicHeight(
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(
+                                        flex: 2,
+                                        child: _AdminHeaderCard(
+                                          isDark: isDark,
+                                          appVersion: _appVersion,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 20),
+                                      Expanded(
+                                        flex: 3,
+                                        child: _FreePlanSparkBanner(isDark: isDark),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              else ...[
+                                _AdminHeaderCard(
+                                  isDark: isDark,
+                                  appVersion: _appVersion,
+                                ),
+                                const SizedBox(height: 16),
+                                _FreePlanSparkBanner(isDark: isDark),
+                              ],
+                              const SizedBox(height: 22),
+
+                              // KPIs en Vivo (ancho completo: 4 columnas en escritorio, 2 en móvil)
+                              sectionBlock(
+                                'Pulso del Himnario en Tiempo Real',
+                                _LiveKpiGrid(
+                                  isDark: isDark,
+                                  totalHymns: totalHymns,
+                                  iumpCount: iumpList.length,
+                                  espCount: espList.length,
+                                  corosCount: corosList.length,
+                                  acordesCount: acordesCount,
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+
+                              // Tablero Bento de 2 columnas en Escritorio / iPad horizontal
+                              if (isDesktop)
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [
+                                          auditBlock,
+                                          const SizedBox(height: 24),
+                                          backupsBlock,
+                                          const SizedBox(height: 24),
+                                          devicesBlock,
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 24),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [
+                                          storageBlock,
+                                          const SizedBox(height: 24),
+                                          bannerBlock,
+                                          const SizedBox(height: 24),
+                                          contentBlock,
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              else ...[
+                                auditBlock,
+                                const SizedBox(height: 22),
+                                storageBlock,
+                                const SizedBox(height: 22),
+                                backupsBlock,
+                                const SizedBox(height: 22),
+                                bannerBlock,
+                                const SizedBox(height: 22),
+                                contentBlock,
+                                const SizedBox(height: 22),
+                                devicesBlock,
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   ),
           ),
         ],
@@ -503,6 +549,7 @@ class _AdminHeaderCard extends ConsumerWidget {
           const SizedBox(width: 16),
           Expanded(
             child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
@@ -595,13 +642,16 @@ class _LiveKpiGrid extends ConsumerWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 600;
-        return GridView.count(
-          crossAxisCount: isWide ? 4 : 2,
+        final isDesktop = constraints.maxWidth >= 960;
+        return GridView(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: isWide ? 4 : 2,
+            crossAxisSpacing: isDesktop ? 16 : 12,
+            mainAxisSpacing: isDesktop ? 16 : 12,
+            mainAxisExtent: isDesktop ? 138 : (isWide ? 134 : 132),
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: isWide ? 1.45 : 1.30,
           children: [
             // KPI 1: Sugerencias Pendientes
             StreamBuilder<QuerySnapshot>(
@@ -1044,6 +1094,7 @@ class _CollectionBreakdownTile extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
@@ -2142,6 +2193,7 @@ class _BackupsSecuritySection extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
