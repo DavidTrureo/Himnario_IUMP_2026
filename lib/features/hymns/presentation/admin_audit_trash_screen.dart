@@ -520,14 +520,67 @@ class _AdminAuditTrashScreenState extends ConsumerState<AdminAuditTrashScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildTrashTab(isDark, isSuperAdmin),
-          _buildAuditLogTab(isDark),
-          _buildCloudBackupsTab(isDark, isSuperAdmin),
-        ],
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1280),
+          child: TabBarView(
+            controller: _tabController,
+            children: [
+              _buildTrashTab(isDark, isSuperAdmin),
+              _buildAuditLogTab(isDark),
+              _buildCloudBackupsTab(isDark, isSuperAdmin),
+            ],
+          ),
+        ),
       ),
+    );
+  }
+
+  Widget _buildResponsiveCardList<T>({
+    required List<T> items,
+    required Widget Function(T item) cardBuilder,
+    double spacing = 12,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= 900;
+        final pad = EdgeInsets.symmetric(
+          horizontal: isDesktop ? 28 : 16,
+          vertical: 16,
+        );
+
+        if (!isDesktop) {
+          return ListView.separated(
+            padding: pad,
+            itemCount: items.length,
+            separatorBuilder: (_, _) => SizedBox(height: spacing),
+            itemBuilder: (_, index) => cardBuilder(items[index]),
+          );
+        }
+
+        final rowCount = (items.length / 2).ceil();
+        return ListView.separated(
+          padding: pad,
+          itemCount: rowCount,
+          separatorBuilder: (_, _) => SizedBox(height: spacing),
+          itemBuilder: (_, rowIndex) {
+            final leftIndex = rowIndex * 2;
+            final rightIndex = leftIndex + 1;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: cardBuilder(items[leftIndex])),
+                SizedBox(width: spacing + 2),
+                Expanded(
+                  child: rightIndex < items.length
+                      ? cardBuilder(items[rightIndex])
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -584,12 +637,10 @@ class _AdminAuditTrashScreenState extends ConsumerState<AdminAuditTrashScreen>
           );
         }
 
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: items.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (context, index) {
-            final record = items[index];
+        return _buildResponsiveCardList<DeletedHymnRecord>(
+          items: items,
+          spacing: 12,
+          cardBuilder: (record) {
             final colColor = _collectionColor(record.originalCollection);
             final hasAudio = (record.hymnData['audioUrl'] ?? '').toString().trim().isNotEmpty;
             final sheetsCount = (record.hymnData['sheetMusicUrls'] is List)
@@ -704,29 +755,42 @@ class _AdminAuditTrashScreenState extends ConsumerState<AdminAuditTrashScreen>
   Widget _buildAuditLogTab(bool isDark) {
     return Column(
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-          child: Row(
-            children: [
-              for (final opt in const [
-                ('all', 'Todos'),
-                ('update', 'Editados'),
-                ('delete', 'Eliminados'),
-                ('review', 'Revisiones'),
-                ('David', 'David'),
-                ('María Paz', 'María Paz'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(opt.$2),
-                    selected: _logFilter == opt.$1,
-                    onSelected: (_) => setState(() => _logFilter = opt.$1),
-                  ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isDesktop = constraints.maxWidth >= 900;
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.fromLTRB(
+                  isDesktop ? 28 : 16,
+                  14,
+                  isDesktop ? 28 : 16,
+                  6,
                 ),
-            ],
-          ),
+                child: Row(
+                  children: [
+                    for (final opt in const [
+                      ('all', 'Todos'),
+                      ('update', 'Editados'),
+                      ('delete', 'Eliminados'),
+                      ('review', 'Revisiones'),
+                      ('David', 'David'),
+                      ('María Paz', 'María Paz'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(opt.$2),
+                          selected: _logFilter == opt.$1,
+                          onSelected: (_) => setState(() => _logFilter = opt.$1),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
         Expanded(
           child: StreamBuilder<List<AuditLogEntry>>(
@@ -773,12 +837,10 @@ class _AdminAuditTrashScreenState extends ConsumerState<AdminAuditTrashScreen>
                 );
               }
 
-              return ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: filtered.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (context, index) {
-                  final entry = filtered[index];
+              return _buildResponsiveCardList<AuditLogEntry>(
+                items: filtered,
+                spacing: 10,
+                cardBuilder: (entry) {
                   final (icon, color, label) = _actionMeta(entry.action);
 
                   return Container(
@@ -865,18 +927,105 @@ class _AdminAuditTrashScreenState extends ConsumerState<AdminAuditTrashScreen>
   }
 
   Widget _buildCloudBackupsTab(bool isDark, bool isSuperAdmin) {
-    return RefreshIndicator(
-      onRefresh: _loadCloudBackups,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+    final summaryCard = Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(16),
+          Row(
+            children: [
+              const Icon(Icons.shield_rounded, color: Color(0xFF0EA5E9), size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Respaldo Diario Automático (03:00 AM)',
+                  style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Cada madrugada Google Cloud guarda una copia completa de los 3 catálogos en una bóveda privada de Cloud Storage (retención de 30 días) inaccesible desde clientes para blindaje anti-sabotaje.',
+            style: GoogleFonts.nunito(
+              fontSize: 13,
+              color: isDark ? Colors.white70 : Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _runningBackupNow ? null : _triggerManualBackup,
+              icon: _runningBackupNow
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.cloud_upload_rounded, size: 18),
+              label: Text(
+                _runningBackupNow
+                    ? 'Generando respaldo en la nube...'
+                    : 'Crear Respaldo en la Nube Ahora',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF0EA5E9),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final backupItems = <Widget>[
+      if (_loadingBackups)
+        const Padding(
+          padding: EdgeInsets.all(32),
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (_backupsError != null)
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            _backupsError!,
+            style: GoogleFonts.nunito(color: Colors.redAccent),
+          ),
+        )
+      else if (_cloudBackups.isEmpty)
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'Aún no hay archivos de respaldo listados. Toca "Crear Respaldo en la Nube Ahora" para generar tu primera copia inmediata.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.nunito(
+              color: isDark ? Colors.white60 : Colors.black54,
+            ),
+          ),
+        )
+      else
+        ..._cloudBackups.map((b) {
+          final kb = (b.sizeBytes / 1024).toStringAsFixed(0);
+          return Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
               ),
             ),
             child: Column(
@@ -884,143 +1033,96 @@ class _AdminAuditTrashScreenState extends ConsumerState<AdminAuditTrashScreen>
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.shield_rounded, color: Color(0xFF0EA5E9), size: 22),
+                    const Icon(Icons.inventory_2_rounded, color: Color(0xFF10B981), size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Respaldo Diario Automático (03:00 AM)',
+                        b.fileName,
                         style: GoogleFonts.outfit(
                           fontWeight: FontWeight.bold,
-                          fontSize: 15,
+                          fontSize: 13.5,
                         ),
+                      ),
+                    ),
+                    Text(
+                      '$kb KB',
+                      style: GoogleFonts.outfit(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF0EA5E9),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 Text(
-                  'Cada madrugada Google Cloud guarda una copia completa de los 3 catálogos en una bóveda privada de Cloud Storage (retención de 30 días) inaccesible desde clientes para blindaje anti-sabotaje.',
+                  '${_formatIso(b.createdAt)} · ${b.totalHymns} cantos · ${b.trigger == 'manual' ? 'Manual (${b.triggeredBy})' : 'Automático diario'}',
                   style: GoogleFonts.nunito(
-                    fontSize: 13,
-                    color: isDark ? Colors.white70 : Colors.black87,
+                    fontSize: 12,
+                    color: isDark ? Colors.white60 : Colors.black54,
                   ),
                 ),
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _runningBackupNow ? null : _triggerManualBackup,
-                    icon: _runningBackupNow
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Icon(Icons.cloud_upload_rounded, size: 18),
-                    label: Text(
-                      _runningBackupNow
-                          ? 'Generando respaldo en la nube...'
-                          : 'Crear Respaldo en la Nube Ahora',
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF0EA5E9),
+                if (isSuperAdmin) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _inspectCloudBackup(b),
+                      icon: const Icon(Icons.manage_search_rounded, size: 17),
+                      label: const Text('Buscar y recuperar cantos borrados'),
                     ),
                   ),
+                ],
+              ],
+            ),
+          );
+        }),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= 900;
+
+        if (isDesktop) {
+          return RefreshIndicator(
+            onRefresh: _loadCloudBackups,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: summaryCard,
+                    ),
+                    const SizedBox(width: 24),
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: backupItems,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
+          );
+        }
+
+        return RefreshIndicator(
+          onRefresh: _loadCloudBackups,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              summaryCard,
+              const SizedBox(height: 16),
+              ...backupItems,
+            ],
           ),
-          const SizedBox(height: 16),
-          if (_loadingBackups)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_backupsError != null)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                _backupsError!,
-                style: GoogleFonts.nunito(color: Colors.redAccent),
-              ),
-            )
-          else if (_cloudBackups.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                'Aún no hay archivos de respaldo listados. Toca "Crear Respaldo en la Nube Ahora" para generar tu primera copia inmediata.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.nunito(
-                  color: isDark ? Colors.white60 : Colors.black54,
-                ),
-              ),
-            )
-          else
-            ..._cloudBackups.map((b) {
-              final kb = (b.sizeBytes / 1024).toStringAsFixed(0);
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.08)
-                        : Colors.black.withValues(alpha: 0.06),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.inventory_2_rounded, color: Color(0xFF10B981), size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            b.fileName,
-                            style: GoogleFonts.outfit(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '$kb KB',
-                          style: GoogleFonts.outfit(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF0EA5E9),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${_formatIso(b.createdAt)} · ${b.totalHymns} cantos · ${b.trigger == 'manual' ? 'Manual (${b.triggeredBy})' : 'Automático diario'}',
-                      style: GoogleFonts.nunito(
-                        fontSize: 12,
-                        color: isDark ? Colors.white60 : Colors.black54,
-                      ),
-                    ),
-                    if (isSuperAdmin) ...[
-                      const SizedBox(height: 10),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: OutlinedButton.icon(
-                          onPressed: () => _inspectCloudBackup(b),
-                          icon: const Icon(Icons.manage_search_rounded, size: 17),
-                          label: const Text('Buscar y recuperar cantos borrados'),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
+        );
+      },
     );
   }
 
