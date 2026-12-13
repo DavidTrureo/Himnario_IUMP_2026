@@ -127,7 +127,7 @@ class AppTelemetryService {
       final rawVersion = info.buildNumber.isNotEmpty
           ? '${info.version}+${info.buildNumber}'
           : info.version;
-      final appVersion = rawVersion.trim().isEmpty ? '1.0.84+122' : rawVersion.trim();
+      final appVersion = rawVersion.trim().isEmpty ? '1.0.85+123' : rawVersion.trim();
       final nowMs = DateTime.now().millisecondsSinceEpoch;
 
       if (!shouldSyncDeviceRegistration(
