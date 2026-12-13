@@ -2088,18 +2088,9 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
               if (!_isAtrilMode && !_showControlPanel)
                 Builder(
                   builder: (context) {
-                    final isAudioActive = ref.watch(
-                      globalAudioProvider.select((s) => s.isVisible && s.hymn != null),
-                    );
-                    final isTablet = MediaQuery.of(context).size.width >= 600;
-
-                    final double bottomPos;
-                    if (isTablet) {
-                      bottomPos = (isAudioActive ? 95.0 : 20.0) + MediaQuery.of(context).padding.bottom;
-                    } else {
-                      // En móvil, la barra de navegación mide ~96px; si hay mini reproductor añade ~70px
-                      bottomPos = (isAudioActive ? 175.0 : 100.0) + MediaQuery.of(context).padding.bottom;
-                    }
+                    // MainLayoutScreen (extendBody: true) ya incluye la barra inferior y el mini-reproductor
+                    // dentro de MediaQuery.padding.bottom; en tablet/web el mini-reproductor va debajo del body.
+                    final bottomPos = MediaQuery.of(context).padding.bottom + 12.0;
 
                     return Positioned(
                       right: 20,
@@ -3386,14 +3377,11 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
     final isAudioActive = ref.watch(
       globalAudioProvider.select((s) => s.isVisible && s.hymn != null),
     );
-    final double bottomObstructionHeight;
-    if (_isAtrilMode) {
-      bottomObstructionHeight = 84.0 + bottomInset;
-    } else if (isTablet) {
-      bottomObstructionHeight = (isAudioActive ? 92.0 : 14.0) + bottomInset;
-    } else {
-      bottomObstructionHeight = (isAudioActive ? 168.0 : 94.0) + bottomInset;
-    }
+    // MainLayoutScreen ya descuenta la barra de navegación y el mini-reproductor en padding.bottom.
+    // Solo agregamos altura extra en Modo Atril por su barra flotante interna.
+    final double bottomObstructionHeight = _isAtrilMode
+        ? (bottomInset + 82.0)
+        : (bottomInset + 4.0);
 
     return SizedBox.expand(
       child: SafeArea(
