@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'package:himnario_iump/core/services/gemini_ai_service.dart';
+import 'package:himnario_iump/core/services/catalog_sync_service.dart';
 import 'package:himnario_iump/core/services/suggestion_tracking_service.dart';
 import 'package:himnario_iump/features/hymns/domain/hymn.dart';
 import 'hymn_list_screen.dart';
@@ -1429,7 +1430,16 @@ class _AdminSuggestionsScreenState extends ConsumerState<AdminSuggestionsScreen>
                                   .doc(targetHymnId.toString())
                                   .set(updateData, SetOptions(merge: true));
 
-                              ref.invalidate(hymnsProvider(selectedCollection));
+                              final parsedTargetId = targetHymnId is int
+                                  ? targetHymnId
+                                  : int.tryParse(targetHymnId.toString());
+                              if (parsedTargetId != null) {
+                                await CatalogSyncService.recordCatalogChange(
+                                  collection: selectedCollection,
+                                  hymnId: parsedTargetId,
+                                  op: 'upsert',
+                                );
+                              }
 
                               final approvalUpdate = <String, dynamic>{
                                 'status': 'approved',
@@ -1491,14 +1501,17 @@ class _AdminSuggestionsScreenState extends ConsumerState<AdminSuggestionsScreen>
                               if (requesterChurch.isNotEmpty) newHymn['suggestedByChurch'] = requesterChurch;
                               newHymn['approvedAt'] = FieldValue.serverTimestamp();
 
-                              // 3. Guardar en la colección oficial de Firestore
+                              // 3. Guardar en la colección oficial de Firestore y notificar delta incremental
                               await FirebaseFirestore.instance
                                   .collection(selectedCollection)
                                   .doc(nextId.toString())
                                   .set(newHymn);
 
-                              // Refrescar el provider de la colección para mostrar el nuevo canto
-                              ref.invalidate(hymnsProvider(selectedCollection));
+                              await CatalogSyncService.recordCatalogChange(
+                                collection: selectedCollection,
+                                hymnId: nextId,
+                                op: 'upsert',
+                              );
 
                               // 4. Marcar sugerencia como aprobada (queda en pestaña Aprobados y actualiza al usuario)
                               final approvalUpdate = <String, dynamic>{

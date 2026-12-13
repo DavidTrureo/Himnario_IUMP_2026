@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'catalog_sync_service.dart';
 
 class AuditLogEntry {
   final String docId;
@@ -356,6 +357,12 @@ class HymnAuditService {
         .doc(record.originalId.toString())
         .set(restoredData);
 
+    await CatalogSyncService.recordCatalogChange(
+      collection: record.originalCollection,
+      hymnId: record.originalId,
+      op: 'upsert',
+    );
+
     await recordAction(
       action: 'restore',
       collection: record.originalCollection,
@@ -392,6 +399,12 @@ class HymnAuditService {
         .collection(entry.collection)
         .doc(entry.hymnId.toString())
         .set(restoredData);
+
+    await CatalogSyncService.recordCatalogChange(
+      collection: entry.collection,
+      hymnId: entry.hymnId,
+      op: 'upsert',
+    );
 
     await recordAction(
       action: 'restore',

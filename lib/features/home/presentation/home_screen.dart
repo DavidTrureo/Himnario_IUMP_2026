@@ -36,7 +36,7 @@ final adminTapCountProvider = NotifierProvider<AdminTapCountNotifier, int>(() {
 
 
 final pendingSuggestionsProvider = StreamProvider.autoDispose<int>((ref) {
-  if (Firebase.apps.isEmpty) {
+  if (Firebase.apps.isEmpty || !ref.watch(adminModeProvider)) {
     return Stream.value(0);
   }
   return FirebaseFirestore.instance

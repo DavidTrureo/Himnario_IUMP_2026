@@ -1078,8 +1078,161 @@ exports.checkInactiveDeviceUninstalls = onCall({
 // ============================================================================
 const BACKUP_BUCKET_NAME = "himnario-vito-2026.firebasestorage.app";
 const BACKUP_PREFIX = "backups/catalog/";
+const CATALOG_SNAPSHOT_PREFIX = "catalog_snapshots/";
+const CATALOG_SYNC_COLLECTION = "app_config";
+const CATALOG_SYNC_DOC = "catalog_sync";
+const MAX_RECENT_CATALOG_OPS = 80;
 const MAX_RETAINED_BACKUPS = 30;
 const SAFE_BACKUP_FILE_RE = /^catalog_[0-9TZ_-]+\.json$/;
+
+/**
+ * Publica snapshots JSON públicos (comprimidos gzip) por colección en Cloud Storage
+ * y actualiza el documento centinela `app_config/catalog_sync` (1 lectura por cliente).
+ */
+async function publishPublicCatalogSnapshots({ bucket, db, collectionsData, iso, revMs }) {
+  const snapshotPaths = {};
+  const counts = {};
+
+  for (const colName of COLLECTION_ORDER) {
+    const docsMap = collectionsData[colName] || {};
+    const hymnsArray = Object.entries(docsMap).map(([docId, rawData]) => {
+      const item = Object.assign({}, rawData);
+      if (item.id === undefined || item.id === null) {
+        const parsedId = Number(docId);
+        if (!Number.isNaN(parsedId)) item.id = parsedId;
+      }
+      if (!item.collection) item.collection = colName;
+      return item;
+    });
+
+    if (colName === "iump") {
+      hymnsArray.sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
+    } else {
+      hymnsArray.sort((a, b) =>
+        String(a.title || "").localeCompare(String(b.title || ""), "es")
+      );
+    }
+
+    const snapPath = `${CATALOG_SNAPSHOT_PREFIX}${colName}_latest.json`;
+    const snapPayload = {
+      schemaVersion: "1.0",
+      collection: colName,
+      revision: revMs,
+      createdAt: iso,
+      count: hymnsArray.length,
+      hymns: hymnsArray,
+    };
+
+    const buf = Buffer.from(JSON.stringify(snapPayload), "utf8");
+    await bucket.file(snapPath).save(buf, {
+      gzip: true,
+      resumable: false,
+      metadata: {
+        contentType: "application/json; charset=utf-8",
+        cacheControl: "public, max-age=300",
+        metadata: {
+          collection: colName,
+          revision: String(revMs),
+          count: String(hymnsArray.length),
+          createdAt: iso,
+        },
+      },
+    });
+
+    snapshotPaths[colName] = snapPath;
+    counts[colName] = hymnsArray.length;
+  }
+
+  const syncRef = db.collection(CATALOG_SYNC_COLLECTION).doc(CATALOG_SYNC_DOC);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(syncRef);
+    const existing = snap.exists ? snap.data() || {} : {};
+    const existingCols = existing.collections || {};
+    const existingOps = Array.isArray(existing.recentOps) ? existing.recentOps : [];
+
+    const nextCols = {};
+    let maxRevision = revMs;
+    for (const colName of COLLECTION_ORDER) {
+      const prevColRev = Number((existingCols[colName] && existingCols[colName].revision) || 0);
+      const colRev = Math.max(prevColRev, revMs);
+      if (colRev > maxRevision) maxRevision = colRev;
+      nextCols[colName] = {
+        revision: colRev,
+        snapshotRevision: revMs,
+        count: counts[colName] || 0,
+      };
+    }
+
+    // Conservar solo operaciones estrictamente posteriores a este snapshot
+    const survivingOps = existingOps
+      .filter((op) => Number(op && op.rev) > revMs)
+      .slice(-MAX_RECENT_CATALOG_OPS);
+
+    tx.set(
+      syncRef,
+      {
+        schemaVersion: "1.0",
+        revision: Math.max(Number(existing.revision || 0), maxRevision),
+        snapshotRevision: revMs,
+        updatedAt: iso,
+        snapshotPaths,
+        collections: nextCols,
+        recentOps: survivingOps,
+      },
+      { merge: true }
+    );
+  });
+
+  return { snapshotRevision: revMs, snapshotPaths, counts };
+}
+
+/**
+ * Registra uno o más cambios puntuales de catálogo en `app_config/catalog_sync`
+ * para propagación en tiempo real con 1 sola lectura por cliente.
+ */
+async function recordServerCatalogChanges(db, ops) {
+  if (!Array.isArray(ops) || ops.length === 0) return;
+  const syncRef = db.collection(CATALOG_SYNC_COLLECTION).doc(CATALOG_SYNC_DOC);
+  const nowIso = new Date().toISOString();
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(syncRef);
+    const existing = snap.exists ? snap.data() || {} : {};
+    const existingCols = Object.assign({}, existing.collections || {});
+    const existingOps = Array.isArray(existing.recentOps) ? [...existing.recentOps] : [];
+
+    let nextRev = Math.max(Date.now(), Number(existing.revision || 0) + 1);
+    for (const op of ops) {
+      const colName = String(op.col || "").trim();
+      const hymnId = Number(op.id);
+      const kind = op.op === "delete" ? "delete" : "upsert";
+      if (!COLLECTION_ORDER.includes(colName) || Number.isNaN(hymnId)) continue;
+
+      const rev = nextRev;
+      nextRev += 1;
+      existingOps.push({ rev, col: colName, id: hymnId, op: kind });
+      const prevCol = existingCols[colName] || {};
+      existingCols[colName] = {
+        revision: rev,
+        snapshotRevision: Number(prevCol.snapshotRevision || existing.snapshotRevision || 0),
+        count: Number(prevCol.count || 0),
+      };
+    }
+
+    const finalRev = nextRev - 1;
+    tx.set(
+      syncRef,
+      {
+        schemaVersion: "1.0",
+        revision: finalRev,
+        updatedAt: nowIso,
+        collections: existingCols,
+        recentOps: existingOps.slice(-MAX_RECENT_CATALOG_OPS),
+      },
+      { merge: true }
+    );
+  });
+}
 
 function serializeFirestoreValue(val) {
   if (val === null || val === undefined) return val;
@@ -1150,6 +1303,16 @@ async function performCatalogCloudBackup({ trigger = "scheduled", triggeredBy = 
   await bucket.file(fullPath).save(jsonBuffer, metadata);
   await bucket.file(`${BACKUP_PREFIX}latest.json`).save(jsonBuffer, metadata);
 
+  // Publicar también los 3 snapshots JSON públicos comprimidos + actualizar `app_config/catalog_sync`
+  const revMs = now.getTime();
+  const snapshotMeta = await publishPublicCatalogSnapshots({
+    bucket,
+    db,
+    collectionsData,
+    iso,
+    revMs,
+  });
+
   // Mantener retención circular de los últimos 30 respaldos fechados
   const [files] = await bucket.getFiles({ prefix: BACKUP_PREFIX });
   const datedFiles = files
@@ -1167,6 +1330,7 @@ async function performCatalogCloudBackup({ trigger = "scheduled", triggeredBy = 
     totalHymns,
     sizeBytes: jsonBuffer.length,
     counts: payload.counts,
+    snapshotRevision: snapshotMeta.snapshotRevision,
   };
 }
 
@@ -1365,6 +1529,12 @@ exports.restoreHymnsFromCloudBackup = onCall(
           }
         }
       }
+      if (restoredCount > 0) {
+        await performCatalogCloudBackup({
+          trigger: "post_restore",
+          triggeredBy: actorEmail,
+        });
+      }
     } else {
       if (!COLLECTION_ORDER.includes(targetCollection) || !targetDocId) {
         throw new HttpsError("invalid-argument", "Colección o ID de canto inválido.");
@@ -1375,6 +1545,9 @@ exports.restoreHymnsFromCloudBackup = onCall(
         throw new HttpsError("not-found", "El canto no existe dentro de ese respaldo.");
       }
       await db.collection(targetCollection).doc(targetDocId).set(docData);
+      await recordServerCatalogChanges(db, [
+        { col: targetCollection, id: Number(docData.id || targetDocId) || 0, op: "upsert" },
+      ]);
       await db.collection("audit_logs").add({
         action: "restore",
         collection: targetCollection,
