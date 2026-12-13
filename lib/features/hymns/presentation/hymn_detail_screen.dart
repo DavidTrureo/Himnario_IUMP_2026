@@ -42,6 +42,7 @@ import '../../../core/services/hymn_pdf_service.dart';
 import '../../../core/utils/web_window_helper.dart';
 import 'widgets/sheet_music_viewer.dart';
 import 'widgets/projection_guide_sheet.dart';
+import 'widgets/hymn_lyrics_scroll_cue.dart';
 import 'spinning_vinyl.dart';
 import 'obs_remote_screen.dart';
 import '../../history/presentation/recent_hymns_provider.dart';
@@ -3380,53 +3381,79 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
         ? _buildAtrilHeader(hymn, displayedTone, isDark, theme)
         : _buildHymnHeader(hymn, pageIndex, fontSize, isDark, theme, displayedTone);
 
+    final isTablet = MediaQuery.of(context).size.width >= 600;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    final isAudioActive = ref.watch(
+      globalAudioProvider.select((s) => s.isVisible && s.hymn != null),
+    );
+    final double bottomObstructionHeight;
+    if (_isAtrilMode) {
+      bottomObstructionHeight = 84.0 + bottomInset;
+    } else if (isTablet) {
+      bottomObstructionHeight = (isAudioActive ? 92.0 : 14.0) + bottomInset;
+    } else {
+      bottomObstructionHeight = (isAudioActive ? 168.0 : 94.0) + bottomInset;
+    }
+
     return SizedBox.expand(
       child: SafeArea(
         top: false,
         bottom: false,
         child: _viewMode == 'texto'
-            ? Scrollbar(
+            ? HymnLyricsScrollCue(
                 controller: pageScrollController,
-                interactive: true,
-                child: SingleChildScrollView(
-                controller: pageScrollController,
-                physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                padding: EdgeInsets.fromLTRB(
-                  20.0, 
-                  _isAtrilMode ? (MediaQuery.of(context).padding.top + 20.0) : 16.0, 
-                  20.0, 
-                  100.0 + MediaQuery.of(context).padding.bottom
-                ),
-                child: Center(
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 700),
-                    child: Column(
-                      children: [
-                        if (kIsWeb)
-                          _buildWebDownloadAppBanner(context, hymn, isDark, theme),
-                        header,
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 24.0),
-                          child: Divider(indent: 80, endIndent: 80, thickness: 1, color: Colors.black12),
+                isDark: isDark,
+                accentColor: theme.colorScheme.primary,
+                bottomObstructionHeight: bottomObstructionHeight,
+                hideFloatingPill: _showControlPanel,
+                childBuilder: (endMarkerKey) => Scrollbar(
+                  controller: pageScrollController,
+                  interactive: true,
+                  child: SingleChildScrollView(
+                    controller: pageScrollController,
+                    physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                    padding: EdgeInsets.fromLTRB(
+                      20.0,
+                      _isAtrilMode ? (MediaQuery.of(context).padding.top + 20.0) : 16.0,
+                      20.0,
+                      100.0 + bottomInset,
+                    ),
+                    child: Center(
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 700),
+                        child: Column(
+                          children: [
+                            if (kIsWeb)
+                              _buildWebDownloadAppBanner(context, hymn, isDark, theme),
+                            header,
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 24.0),
+                              child: Divider(indent: 80, endIndent: 80, thickness: 1, color: Colors.black12),
+                            ),
+                            ..._getMergedBlocksCached(hymn.lyrics, _transposeOffset).map(
+                              (block) => _buildLyricsBlock(context, hymn, block, effectiveFontSize, isDark, theme)
+                            ),
+                            HymnEndMarker(
+                              key: endMarkerKey,
+                              isDark: isDark,
+                              accentColor: theme.colorScheme.primary,
+                            ),
+                            if (_sortedHymns.length > 1)
+                              _buildBottomHymnNavigator(pageIndex, isDark, theme),
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeOutCubic,
+                              height: _showControlPanel
+                                  ? (hymn.lyrics.contains('[') ? 280.0 : 200.0)
+                                  : (isAudioActive
+                                      ? (isTablet ? 160.0 : 180.0)
+                                      : (isTablet ? 40.0 : 110.0)),
+                            ),
+                          ],
                         ),
-                        ..._getMergedBlocksCached(hymn.lyrics, _transposeOffset).map(
-                          (block) => _buildLyricsBlock(context, hymn, block, effectiveFontSize, isDark, theme)
-                        ),
-                        if (_sortedHymns.length > 1)
-                          _buildBottomHymnNavigator(pageIndex, isDark, theme),
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 250),
-                          curve: Curves.easeOutCubic,
-                          height: _showControlPanel
-                              ? (hymn.lyrics.contains('[') ? 280.0 : 200.0)
-                              : (ref.watch(globalAudioProvider.select((s) => s.isVisible && s.hymn != null))
-                                  ? (MediaQuery.of(context).size.width >= 600 ? 160.0 : 180.0)
-                                  : (MediaQuery.of(context).size.width >= 600 ? 40.0 : 110.0)),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
                 ),
               )
             : Scrollbar(
