@@ -182,7 +182,8 @@ Proyecto_Himnario/
 ├── web/                            # Portal Web PWA (index.html, manifest.json, iconos)
 ├── functions/                      # Firebase Cloud Functions Gen 2 (Node.js 22)
 │   ├── index.js                    # IA Gemini + respaldos diarios + snapshots + recuperación
-│   └── package.json
+│   ├── package.json
+│   └── README.md                   # Documentación técnica dedicada del backend
 ├── assets/
 │   ├── audio/                      # Sonido de inicio (`splash_chime.mp3`)
 │   ├── images/                     # Escudos y logos oficiales IUMP
