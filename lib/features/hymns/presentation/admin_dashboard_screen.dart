@@ -53,7 +53,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _appVersion = '1.0.85+123';
+        _appVersion = '1.0.86+124';
       });
     }
   }

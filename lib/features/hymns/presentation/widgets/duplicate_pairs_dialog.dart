@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../core/services/suggestion_tracking_service.dart';
+import '../../../../core/services/catalog_sync_service.dart';
 import '../../domain/hymn.dart';
 import '../hymn_list_screen.dart';
 
@@ -108,6 +109,11 @@ class _DuplicatePairsDialogState extends ConsumerState<DuplicatePairsDialog> {
     try {
       final firestore = FirebaseFirestore.instance;
       await firestore.collection(hymn.collection).doc(hymn.id.toString()).delete();
+      await CatalogSyncService.recordCatalogChange(
+        collection: hymn.collection,
+        hymnId: hymn.id,
+        op: 'delete',
+      );
       await SuggestionTrackingService.cleanupSuggestionsForDeletedHymn(
         collection: hymn.collection,
         id: hymn.id,

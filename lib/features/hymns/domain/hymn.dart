@@ -10,6 +10,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../../core/services/local_hymn_storage_service.dart';
 import '../../../core/services/suggestion_tracking_service.dart';
 import '../../../core/services/hymn_audit_service.dart';
+import '../../../core/services/catalog_sync_service.dart';
 
 class Hymn {
   final int id;
@@ -1254,11 +1255,27 @@ final adminModeProvider = NotifierProvider<AdminModeNotifier, bool>(() {
   return AdminModeNotifier();
 });
 
-// Notifier para manejar todos los himnos por colección
+// Notifier para manejar todos los himnos por colección con caché local + sincronización incremental (1 lectura)
 class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
   final String collection;
+  int _localRevision = 0;
+  List<Hymn> _officialHymns = const [];
+  bool _isSyncing = false;
+  bool _hasQueuedSync = false;
+  CatalogSyncMeta? _queuedMeta;
+  bool _disposed = false;
 
   HymnsNotifier(this.collection);
+
+  List<Hymn> _sortHymns(List<Hymn> list) {
+    final sorted = List<Hymn>.from(list);
+    if (collection == 'iump') {
+      sorted.sort((a, b) => a.id.compareTo(b.id));
+    } else {
+      sorted.sort((a, b) => a.title.compareTo(b.title));
+    }
+    return sorted;
+  }
 
   Future<List<Hymn>> _mergeLocalCustomHymns(List<Hymn> baseList) async {
     final list = List<Hymn>.from(baseList);
@@ -1279,49 +1296,218 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
         .toList();
 
     list.addAll(localHymns);
-    if (collection == 'iump') {
-      list.sort((a, b) => a.id.compareTo(b.id));
-    } else {
-      list.sort((a, b) => a.title.compareTo(b.title));
+    return _sortHymns(list);
+  }
+
+  Future<void> _persistOfficialCache(int revision) async {
+    _localRevision = revision;
+    final serialized = _officialHymns.map((h) => h.toJson()).toList();
+    await CatalogSyncService.writeLocalCache(
+      collection: collection,
+      revision: revision,
+      hymns: serialized,
+    );
+  }
+
+  Future<void> _applyOfficialHymnsAndPublish(List<Hymn> nextOfficial, int nextRevision) async {
+    _officialHymns = _sortHymns(nextOfficial);
+    await _persistOfficialCache(nextRevision);
+    if (_disposed) return;
+    final merged = await _mergeLocalCustomHymns(_officialHymns);
+    if (_disposed) return;
+    state = AsyncValue.data(merged);
+    ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
+  }
+
+  void _enqueueRemoteSync(CatalogSyncMeta? meta) {
+    if (_disposed) return;
+    if (_isSyncing) {
+      _hasQueuedSync = true;
+      _queuedMeta = meta;
+      return;
     }
-    return list;
+    _runRemoteSync(meta);
+  }
+
+  Future<void> _runRemoteSync(CatalogSyncMeta? meta) async {
+    _isSyncing = true;
+    try {
+      await _executeRemoteSync(meta);
+    } catch (e) {
+      debugPrint('>>> [CatalogSync] Error sincronizando $collection: $e');
+      if (!_disposed) {
+        ref.read(databaseStatusProvider.notifier).setStatus('Offline: $e');
+      }
+    } finally {
+      _isSyncing = false;
+      if (!_disposed && _hasQueuedSync) {
+        final nextMeta = _queuedMeta;
+        _hasQueuedSync = false;
+        _queuedMeta = null;
+        _runRemoteSync(nextMeta);
+      }
+    }
+  }
+
+  Future<void> _executeRemoteSync(CatalogSyncMeta? meta) async {
+    final plan = planCatalogSyncAction(
+      collection: collection,
+      localRevision: _localRevision,
+      remoteMeta: meta,
+    );
+
+    if (plan.strategy == CatalogSyncStrategy.upToDate) {
+      if (!_disposed) {
+        ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
+      }
+      return;
+    }
+
+    // Si este propio dispositivo acaba de autorizar exactamente esta revisión optimista,
+    // no necesita volver a bajar el documento desde Firestore.
+    if (plan.strategy == CatalogSyncStrategy.incrementalDelta &&
+        CatalogSyncService.isLocallyAuthoredRevision(plan.targetRevision) &&
+        _localRevision >= plan.targetRevision) {
+      if (!_disposed) {
+        ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
+      }
+      return;
+    }
+
+    if (plan.strategy == CatalogSyncStrategy.incrementalDelta) {
+      final fetched = await CatalogSyncService.fetchHymnsByIds(
+        collection: collection,
+        ids: plan.upsertIds,
+      );
+      if (_disposed) return;
+
+      final byId = {for (final h in _officialHymns) h.id: h};
+      for (final id in plan.deleteIds) {
+        byId.remove(id);
+      }
+      for (final entry in fetched.entries) {
+        byId[entry.key] = Hymn.fromJson(entry.value, collection);
+      }
+
+      await _applyOfficialHymnsAndPublish(byId.values.toList(), plan.targetRevision);
+      debugPrint(
+        '>>> [CatalogSync] Delta aplicado en $collection: '
+        '+${fetched.length} / -${plan.deleteIds.length} (rev=${plan.targetRevision})',
+      );
+      return;
+    }
+
+    if (plan.strategy == CatalogSyncStrategy.downloadSnapshot &&
+        plan.snapshotPath != null) {
+      final snapshot = await CatalogSyncService.downloadStorageSnapshot(
+        collection: collection,
+        snapshotPath: plan.snapshotPath!,
+      );
+      if (_disposed) return;
+
+      if (snapshot != null && snapshot.hymns.isNotEmpty) {
+        final byId = <int, Hymn>{};
+        for (final raw in snapshot.hymns) {
+          final parsed = Hymn.fromJson(raw, collection);
+          if (parsed.id > 0) {
+            byId[parsed.id] = parsed;
+          }
+        }
+
+        // Aplicar cualquier cambio puntual posterior a la generación del snapshot
+        if (plan.deleteIds.isNotEmpty) {
+          for (final id in plan.deleteIds) {
+            byId.remove(id);
+          }
+        }
+        if (plan.upsertIds.isNotEmpty) {
+          final trailing = await CatalogSyncService.fetchHymnsByIds(
+            collection: collection,
+            ids: plan.upsertIds,
+          );
+          if (_disposed) return;
+          for (final entry in trailing.entries) {
+            byId[entry.key] = Hymn.fromJson(entry.value, collection);
+          }
+        }
+
+        final effectiveRev = plan.targetRevision > snapshot.revision
+            ? plan.targetRevision
+            : snapshot.revision;
+        await _applyOfficialHymnsAndPublish(byId.values.toList(), effectiveRev);
+        debugPrint(
+          '>>> [CatalogSync] Snapshot Storage cargado para $collection '
+          '(${byId.length} cantos, 0 lecturas base + ${plan.upsertIds.length} deltas)',
+        );
+        return;
+      }
+      // Si falló la descarga del snapshot, caer al fallback seguro una sola vez
+      debugPrint('>>> [CatalogSync] Snapshot no disponible para $collection, usando fallback Firestore.');
+    }
+
+    // Fallback seguro de una sola consulta `.get()` (nunca `.snapshots()` sobre toda la colección)
+    await _fullFirestoreFetchAndCache(plan.targetRevision);
+  }
+
+  Future<void> _fullFirestoreFetchAndCache(int targetRevision) async {
+    if (Firebase.apps.isEmpty) return;
+    final snapshot = await FirebaseFirestore.instance.collection(collection).get();
+    if (_disposed || snapshot.docs.isEmpty) return;
+
+    final firestoreList = snapshot.docs
+        .map((doc) => Hymn.fromJson(doc.data(), collection))
+        .toList();
+    final effectiveRev = targetRevision > 0
+        ? targetRevision
+        : DateTime.now().millisecondsSinceEpoch;
+    await _applyOfficialHymnsAndPublish(firestoreList, effectiveRev);
+    debugPrint(
+      '>>> [CatalogSync] Fallback Firestore completado para $collection (${firestoreList.length} cantos)',
+    );
   }
 
   @override
   Future<List<Hymn>> build() async {
-    final firestore = FirebaseFirestore.instance;
-
-    // 1. Cargar los cantos locales embebidos + personalizados locales de inmediato (0.01s)
-    final baseHymns = await _loadBaseHymns(collection);
-    final initialWithLocals = await _mergeLocalCustomHymns(baseHymns);
-
-    // 2. Suscribirse a actualizaciones de Firestore en segundo plano
-    final subscription = firestore.collection(collection).snapshots().listen(
-      (snapshot) async {
-        if (snapshot.metadata.hasPendingWrites && state.hasValue) {
-          return;
-        }
-
-        if (snapshot.docs.isEmpty) return;
-
-        final List<Hymn> firestoreList = snapshot.docs.map((doc) {
-          final data = doc.data();
-          return Hymn.fromJson(data, collection);
-        }).toList();
-
-        final merged = await _mergeLocalCustomHymns(firestoreList);
-        state = AsyncValue.data(merged);
-        ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
-      },
-      onError: (error) {
-        debugPrint('>>> Error en stream de Firestore: $error');
-        ref.read(databaseStatusProvider.notifier).setStatus('Offline: $error');
-      },
-    );
-
+    _disposed = false;
     ref.onDispose(() {
-      subscription.cancel();
+      _disposed = true;
     });
+
+    // 1. Cargar al instante desde caché local persistente (ya incluye ediciones recientes)
+    //    o desde los JSON embebidos en el primer arranque (0 lecturas Firestore).
+    final cached = await CatalogSyncService.readLocalCache(collection);
+    if (cached != null && cached.hymns.isNotEmpty) {
+      _localRevision = cached.revision;
+      _officialHymns = _sortHymns(
+        cached.hymns.map((raw) => Hymn.fromJson(raw, collection)).toList(),
+      );
+    } else {
+      _localRevision = 0;
+      _officialHymns = _sortHymns(await _loadBaseHymns(collection));
+    }
+    final initialWithLocals = await _mergeLocalCustomHymns(_officialHymns);
+
+    // 2. Escuchar el documento centinela compartido `app_config/catalog_sync` (1 sola lectura total)
+    if (Firebase.apps.isNotEmpty) {
+      ref.listen<AsyncValue<CatalogSyncMeta?>>(
+        catalogSyncMetaProvider,
+        (previous, next) {
+          next.when(
+            data: (meta) {
+              Future.microtask(() => _enqueueRemoteSync(meta));
+            },
+            error: (error, _) {
+              debugPrint('>>> Error en stream catalog_sync ($collection): $error');
+              if (!_disposed) {
+                ref.read(databaseStatusProvider.notifier).setStatus('Offline: $error');
+              }
+            },
+            loading: () {},
+          );
+        },
+        fireImmediately: true,
+      );
+    }
 
     return initialWithLocals;
   }
@@ -1522,22 +1708,32 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       lastEditedAt: resolvedLastEditedAt,
     );
 
+    // Mantener lista oficial y caché local sincronizados de inmediato
+    final nextOfficial = List<Hymn>.from(_officialHymns)
+      ..removeWhere((h) => h.id == id)
+      ..add(updatedHymn);
+    _officialHymns = _sortHymns(nextOfficial);
+
     if (state.hasValue) {
       final currentList = List<Hymn>.from(state.value!);
       currentList.removeWhere((h) => h.id == id);
       currentList.add(updatedHymn);
-      if (collection == 'iump') {
-        currentList.sort((a, b) => a.id.compareTo(b.id));
-      } else {
-        currentList.sort((a, b) => a.title.compareTo(b.title));
-      }
-      state = AsyncValue.data(currentList);
+      state = AsyncValue.data(_sortHymns(currentList));
     }
+    await _persistOfficialCache(_localRevision);
 
     // Persistir en Firestore en segundo plano (sin bloquear la interfaz)
-    firestore.collection(collection).doc(id.toString()).set(data).then((_) {
+    firestore.collection(collection).doc(id.toString()).set(data).then((_) async {
       ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
-      HymnAuditService.recordAction(
+      final newRev = await CatalogSyncService.recordCatalogChange(
+        collection: collection,
+        hymnId: id,
+        op: 'upsert',
+      );
+      if (newRev != null && newRev > _localRevision) {
+        await _persistOfficialCache(newRev);
+      }
+      await HymnAuditService.recordAction(
         action: isNew ? 'create' : 'update',
         collection: collection,
         hymnId: id,
@@ -1569,6 +1765,18 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
         : 'Canto #$id';
     
     // Actualización optimista inmediata en memoria (0 ms)
+    final offIdx = _officialHymns.indexWhere((h) => h.id == id);
+    if (offIdx != -1) {
+      final nextOff = List<Hymn>.from(_officialHymns);
+      nextOff[offIdx] = nextOff[offIdx].copyWith(
+        reviewedAt: nowIso,
+        reviewedBy: reviewer,
+        clearReviewedAt: !isReviewed,
+        clearReviewedBy: !isReviewed,
+      );
+      _officialHymns = nextOff;
+    }
+
     if (state.hasValue) {
       final currentList = List<Hymn>.from(state.value!);
       final index = currentList.indexWhere((h) => h.id == id);
@@ -1590,6 +1798,14 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
         'reviewedAt': nowIso,
         'reviewedBy': reviewer,
       }, SetOptions(merge: true));
+      final newRev = await CatalogSyncService.recordCatalogChange(
+        collection: collection,
+        hymnId: id,
+        op: 'upsert',
+      );
+      await _persistOfficialCache(
+        (newRev != null && newRev > _localRevision) ? newRev : _localRevision,
+      );
       ref.read(databaseStatusProvider.notifier).setStatus('Conectado');
       await HymnAuditService.recordAction(
         action: 'review',
@@ -1699,8 +1915,22 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
         previousSnapshot: snapshotData,
       );
 
-      // 4. Eliminar del catálogo activo
+      // 4. Eliminar del catálogo activo y propagar borrado incremental
       await docRef.delete();
+      _officialHymns = _officialHymns.where((h) => h.id != id).toList();
+      if (state.hasValue) {
+        state = AsyncValue.data(
+          state.value!.where((h) => !(h.id == id && !h.isLocalOnly)).toList(),
+        );
+      }
+      final newRev = await CatalogSyncService.recordCatalogChange(
+        collection: collection,
+        hymnId: id,
+        op: 'delete',
+      );
+      await _persistOfficialCache(
+        (newRev != null && newRev > _localRevision) ? newRev : _localRevision,
+      );
       await SuggestionTrackingService.cleanupSuggestionsForDeletedHymn(
         collection: collection,
         id: id,
@@ -1756,14 +1986,20 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     };
     
     // Actualización optimista de la colección destino (previene sobreescrituras en movimientos rápidos)
+    final movedHymn = Hymn.fromJson(data, targetCollection);
     final targetNotifier = ref.read(hymnsProvider(targetCollection).notifier);
+    targetNotifier._officialHymns = targetNotifier._sortHymns([
+      ...targetNotifier._officialHymns.where((h) => h.id != nextId),
+      movedHymn,
+    ]);
     if (targetNotifier.state.hasValue) {
       final currentTargetList = targetNotifier.state.value!.toList();
-      currentTargetList.add(Hymn.fromJson(data, targetCollection));
-      targetNotifier.state = AsyncValue.data(currentTargetList);
+      currentTargetList.add(movedHymn);
+      targetNotifier.state = AsyncValue.data(targetNotifier._sortHymns(currentTargetList));
     }
     
     // Actualización optimista de la colección origen
+    _officialHymns = _officialHymns.where((h) => h.id != hymn.id).toList();
     if (state.hasValue) {
       final currentSourceList = state.value!.toList();
       currentSourceList.removeWhere((h) => h.id == hymn.id);
@@ -1776,6 +2012,21 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
       
       // Eliminar de la colección origen
       await firestore.collection(collection).doc(hymn.id.toString()).delete();
+
+      // Notificar ambos cambios en una sola transacción a `app_config/catalog_sync`
+      final newRev = await CatalogSyncService.recordCatalogChanges([
+        CatalogChangeOp(rev: 0, col: targetCollection, id: nextId, op: 'upsert'),
+        CatalogChangeOp(rev: 0, col: collection, id: hymn.id, op: 'delete'),
+      ]);
+      final effectiveRev = (newRev != null && newRev > _localRevision)
+          ? newRev
+          : _localRevision;
+      await _persistOfficialCache(effectiveRev);
+      await targetNotifier._persistOfficialCache(
+        (newRev != null && newRev > targetNotifier._localRevision)
+            ? newRev
+            : targetNotifier._localRevision,
+      );
 
       // Registrar traslado inmutable en `audit_logs`
       await HymnAuditService.recordAction(

@@ -188,8 +188,11 @@ Set<String> findDuplicatesWorker(Map<String, dynamic> args) {
   return duplicateKeys;
 }
 
-// Stream Provider para leer en tiempo real la lista global de pares ignorados en Firestore
+// Stream Provider para leer en tiempo real la lista global de pares ignorados en Firestore (solo Admin)
 final ignoredDuplicatePairsProvider = StreamProvider<Set<String>>((ref) {
+  if (!ref.watch(adminModeProvider)) {
+    return Stream.value(<String>{});
+  }
   final firestore = FirebaseFirestore.instance;
   return firestore
       .collection('app_config')
