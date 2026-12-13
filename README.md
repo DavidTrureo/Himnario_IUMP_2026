@@ -6,7 +6,7 @@
 
 ### Plataforma Multiplataforma Oficial — Iglesia Unida Metodista Pentecostal
 
-[![Versión](https://img.shields.io/badge/Versi%C3%B3n-1.0.84%2B122-0EA5E9?style=for-the-badge)](pubspec.yaml)
+[![Versión](https://img.shields.io/badge/Versi%C3%B3n-1.0.85%2B123-0EA5E9?style=for-the-badge)](pubspec.yaml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
 [![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%7C%20Functions%20%7C%20Storage%20%7C%20Hosting-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com)
@@ -167,7 +167,7 @@ Proyecto_Himnario/
 ├── firestore.rules                 # Reglas de seguridad Firestore (bitácora inmutable + papelera)
 ├── firestore.indexes.json          # Índices compuestos de Firestore
 ├── storage.rules                   # Reglas de seguridad Storage (bóveda backups/** bloqueada)
-├── pubspec.yaml                    # Dependencias y versión (1.0.84+122)
+├── pubspec.yaml                    # Dependencias y versión (1.0.85+123)
 └── README.md                       # Documentación del proyecto
 ```
 
