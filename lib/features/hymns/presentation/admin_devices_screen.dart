@@ -9,28 +9,120 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../domain/hymn.dart';
 
-class _DeviceStatsSummary {
-  final int totalRegistered;
-  final int activeLast30Days;
-  final int inactiveOver30Days;
+/// Resumen puro y verificable de analítica de dispositivos.
+/// Separa las instalaciones reales de la app móvil (Android + iOS vigentes)
+/// de las sesiones de navegadores Web y de las bajas confirmadas por FCM.
+class DeviceAnalyticsBreakdown {
+  final int mobileInstalledTotal;
+  final int mobileActive30d;
+  final int mobileInactive30d;
   final int uninstalledFcm;
-  final int androidCount;
-  final int iosCount;
-  final int webCount;
-  final Map<String, int> versionBreakdown;
+  final int androidActiveAndInactive;
+  final int iosActiveAndInactive;
+  final int webSessions;
+  final Map<String, int> mobileVersionBreakdown;
+
+  const DeviceAnalyticsBreakdown({
+    required this.mobileInstalledTotal,
+    required this.mobileActive30d,
+    required this.mobileInactive30d,
+    required this.uninstalledFcm,
+    required this.androidActiveAndInactive,
+    required this.iosActiveAndInactive,
+    required this.webSessions,
+    required this.mobileVersionBreakdown,
+  });
+
+  static bool isMobilePlatform(String platform) =>
+      platform == 'android' || platform == 'ios';
+
+  static DeviceAnalyticsBreakdown compute(
+    Iterable<Map<String, dynamic>> records, {
+    required DateTime cutoffDate,
+  }) {
+    int mobileActive = 0;
+    int mobileInactive = 0;
+    int uninstalled = 0;
+    int androidCount = 0;
+    int iosCount = 0;
+    int webCount = 0;
+    final versions = <String, int>{};
+
+    for (final data in records) {
+      final platform = ((data['platform'] as String?) ?? 'other').toLowerCase();
+      final status = ((data['installStatus'] as String?) ?? 'active').toLowerCase();
+      final lastSeenRaw = data['lastSeenAt'];
+      DateTime? lastSeenDate;
+      if (lastSeenRaw is Timestamp) {
+        lastSeenDate = lastSeenRaw.toDate();
+      } else if (lastSeenRaw is DateTime) {
+        lastSeenDate = lastSeenRaw;
+      }
+
+      if (platform == 'web') {
+        webCount++;
+        continue;
+      }
+
+      if (status == 'uninstalled_fcm') {
+        uninstalled++;
+        continue;
+      }
+
+      if (isMobilePlatform(platform)) {
+        if (platform == 'android') {
+          androidCount++;
+        } else if (platform == 'ios') {
+          iosCount++;
+        }
+
+        final isActive =
+            lastSeenDate != null && !lastSeenDate.isBefore(cutoffDate);
+        if (isActive) {
+          mobileActive++;
+        } else {
+          mobileInactive++;
+        }
+
+        final version = (data['appVersion'] as String?)?.trim();
+        final safeVersion =
+            (version == null || version.isEmpty) ? 'desconocida' : version;
+        versions[safeVersion] = (versions[safeVersion] ?? 0) + 1;
+      }
+    }
+
+    return DeviceAnalyticsBreakdown(
+      mobileInstalledTotal: mobileActive + mobileInactive,
+      mobileActive30d: mobileActive,
+      mobileInactive30d: mobileInactive,
+      uninstalledFcm: uninstalled,
+      androidActiveAndInactive: androidCount,
+      iosActiveAndInactive: iosCount,
+      webSessions: webCount,
+      mobileVersionBreakdown: versions,
+    );
+  }
+}
+
+class _DeviceStatsSummary {
+  final DeviceAnalyticsBreakdown breakdown;
+  final DateTime cutoffDate;
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> allDevices;
 
   const _DeviceStatsSummary({
-    required this.totalRegistered,
-    required this.activeLast30Days,
-    required this.inactiveOver30Days,
-    required this.uninstalledFcm,
-    required this.androidCount,
-    required this.iosCount,
-    required this.webCount,
-    required this.versionBreakdown,
+    required this.breakdown,
+    required this.cutoffDate,
     required this.allDevices,
   });
+
+  int get mobileInstalledTotal => breakdown.mobileInstalledTotal;
+  int get activeLast30Days => breakdown.mobileActive30d;
+  int get inactiveOver30Days => breakdown.mobileInactive30d;
+  int get uninstalledFcm => breakdown.uninstalledFcm;
+  int get androidCount => breakdown.androidActiveAndInactive;
+  int get iosCount => breakdown.iosActiveAndInactive;
+  int get webCount => breakdown.webSessions;
+  Map<String, int> get versionBreakdown => breakdown.mobileVersionBreakdown;
 }
 
 class AdminDevicesScreen extends ConsumerStatefulWidget {
@@ -52,6 +144,7 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   bool _isCheckingFcm = false;
+  bool _isPurgingRecords = false;
   String? _fcmCheckResultMessage;
   bool _fcmCheckWasError = false;
   bool _showTechnicalDeviceList = false;
@@ -71,54 +164,168 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
 
   Future<_DeviceStatsSummary> _loadStats() async {
     final installsRef = FirebaseFirestore.instance.collection('device_installs');
-    final cutoff = Timestamp.fromDate(
-      DateTime.now().subtract(const Duration(days: 30)),
-    );
+    final cutoffDate = DateTime.now().subtract(const Duration(days: 30));
 
-    final countFutures = await Future.wait<AggregateQuerySnapshot>([
-      installsRef.count().get(),
-      installsRef
-          .where('installStatus', isEqualTo: 'active')
-          .where('lastSeenAt', isGreaterThanOrEqualTo: cutoff)
-          .count()
-          .get(),
-      installsRef
-          .where('installStatus', isEqualTo: 'active')
-          .where('lastSeenAt', isLessThan: cutoff)
-          .count()
-          .get(),
-      installsRef
-          .where('installStatus', isEqualTo: 'uninstalled_fcm')
-          .count()
-          .get(),
-      installsRef.where('platform', isEqualTo: 'android').count().get(),
-      installsRef.where('platform', isEqualTo: 'ios').count().get(),
-      installsRef.where('platform', isEqualTo: 'web').count().get(),
-    ]);
-
-    // Obtenemos los dispositivos para mostrarlos en el explorador interactivo
-    final recentSnap = await installsRef
+    // Cargamos la colección completa (hasta 2.000 registros) una sola vez al abrir
+    // esta pantalla de Admin para garantizar 100% de coherencia exacta entre
+    // tarjetas KPI, gráficos y listado técnico (sin desfase de "23 vs 0").
+    final allSnap = await installsRef
         .orderBy('lastSeenAt', descending: true)
-        .limit(150)
+        .limit(2000)
         .get();
 
-    final versions = <String, int>{};
-    for (final doc in recentSnap.docs) {
-      final version = (doc.data()['appVersion'] as String?) ?? 'desconocida';
-      versions[version] = (versions[version] ?? 0) + 1;
-    }
+    final breakdown = DeviceAnalyticsBreakdown.compute(
+      allSnap.docs.map((doc) => doc.data()),
+      cutoffDate: cutoffDate,
+    );
 
     return _DeviceStatsSummary(
-      totalRegistered: countFutures[0].count ?? 0,
-      activeLast30Days: countFutures[1].count ?? 0,
-      inactiveOver30Days: countFutures[2].count ?? 0,
-      uninstalledFcm: countFutures[3].count ?? 0,
-      androidCount: countFutures[4].count ?? 0,
-      iosCount: countFutures[5].count ?? 0,
-      webCount: countFutures[6].count ?? 0,
-      versionBreakdown: versions,
-      allDevices: recentSnap.docs,
+      breakdown: breakdown,
+      cutoffDate: cutoffDate,
+      allDevices: allSnap.docs,
     );
+  }
+
+  void _selectFilter(String filter, {bool expandList = false}) {
+    setState(() {
+      _currentFilter = filter;
+      if (expandList) {
+        _showTechnicalDeviceList = true;
+      }
+    });
+  }
+
+  Future<void> _purgeUninstalledFcmRecords(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> allDevices,
+  ) async {
+    final targets = allDevices
+        .where((doc) => (doc.data()['installStatus'] as String?) == 'uninstalled_fcm')
+        .toList();
+    if (targets.isEmpty) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Limpiar ${targets.length} bajas confirmadas',
+          style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          'Se eliminarán de Firestore los ${targets.length} registros ya confirmados como desinstalados (Bajas FCM). '
+          'Esto depura duplicados antiguos de reinstalaciones y no afecta a ningún usuario activo.',
+          style: GoogleFonts.nunito(fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Limpiar registros'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isPurgingRecords = true);
+    try {
+      final db = FirebaseFirestore.instance;
+      const chunkSize = 400;
+      for (int i = 0; i < targets.length; i += chunkSize) {
+        final batch = db.batch();
+        final end = (i + chunkSize < targets.length) ? i + chunkSize : targets.length;
+        for (int j = i; j < end; j++) {
+          batch.delete(targets[j].reference);
+        }
+        await batch.commit();
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Se limpiaron ${targets.length} registros de bajas confirmadas.'),
+          backgroundColor: const Color(0xFF10B981),
+        ),
+      );
+      _refreshStats();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudieron limpiar los registros: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isPurgingRecords = false);
+      }
+    }
+  }
+
+  Future<void> _deleteSingleDeviceRecord(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
+    final data = doc.data();
+    final deviceId = (data['deviceId'] as String?) ?? doc.id;
+    final platform = ((data['platform'] as String?) ?? 'other').toUpperCase();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Eliminar registro de dispositivo',
+          style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          '¿Deseas eliminar este registro ($platform · $deviceId)?\n'
+          'Úsalo para quitar duplicados antiguos o pruebas. Si el dispositivo sigue usando la app, volverá a registrarse automáticamente.',
+          style: GoogleFonts.nunito(fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await doc.reference.delete();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Registro eliminado correctamente.'),
+          backgroundColor: Color(0xFF10B981),
+        ),
+      );
+      _refreshStats();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error al eliminar registro: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   void _refreshStats() {
@@ -189,39 +396,44 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
 
     return devices.where((doc) {
       final data = doc.data();
-      final status = (data['installStatus'] as String?) ?? 'active';
-      final platform = (data['platform'] as String?) ?? 'other';
+      final status = ((data['installStatus'] as String?) ?? 'active').toLowerCase();
+      final platform = ((data['platform'] as String?) ?? 'other').toLowerCase();
       final lastSeenTs = data['lastSeenAt'] as Timestamp?;
       final lastSeenDate = lastSeenTs?.toDate();
 
-      final isUninstalled = status == 'uninstalled_fcm';
-      final isActive = !isUninstalled && lastSeenDate != null && lastSeenDate.isAfter(cutoffDate);
-      final isInactive = !isUninstalled && (lastSeenDate == null || lastSeenDate.isBefore(cutoffDate));
+      final isMobile = DeviceAnalyticsBreakdown.isMobilePlatform(platform);
+      final isWeb = platform == 'web';
+      final isUninstalled = !isWeb && status == 'uninstalled_fcm';
+      final isMobileInstalled = isMobile && !isUninstalled;
+      final isMobileActive =
+          isMobileInstalled && lastSeenDate != null && !lastSeenDate.isBefore(cutoffDate);
+      final isMobileInactive =
+          isMobileInstalled && (lastSeenDate == null || lastSeenDate.isBefore(cutoffDate));
 
-      // Filtro de categoría
+      // Filtro de categoría (100% alineado con las tarjetas KPI superiores)
       bool matchesCategory = true;
       switch (_currentFilter) {
         case 'active':
-          matchesCategory = isActive;
+          matchesCategory = isMobileActive;
           break;
         case 'inactive':
-          matchesCategory = isInactive;
+          matchesCategory = isMobileInactive;
           break;
         case 'uninstalled':
           matchesCategory = isUninstalled;
           break;
         case 'android':
-          matchesCategory = platform == 'android';
+          matchesCategory = platform == 'android' && !isUninstalled;
           break;
         case 'ios':
-          matchesCategory = platform == 'ios';
+          matchesCategory = platform == 'ios' && !isUninstalled;
           break;
         case 'web':
-          matchesCategory = platform == 'web';
+          matchesCategory = isWeb;
           break;
         case 'all':
         default:
-          matchesCategory = true;
+          matchesCategory = isMobileInstalled;
           break;
       }
 
@@ -386,6 +598,21 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFEF4444),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _deleteSingleDeviceRecord(doc);
+                    },
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    label: const Text('Eliminar registro duplicado o de prueba'),
+                  ),
+                ),
               ],
             ),
           ),
@@ -427,7 +654,6 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
   Widget build(BuildContext context) {
     final isAdmin = ref.watch(adminModeProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cutoffDate = DateTime.now().subtract(const Duration(days: 30));
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -522,7 +748,8 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                       }
 
                       final stats = snapshot.data!;
-                      final filteredDevices = _filterDevices(stats.allDevices, cutoffDate);
+                      final activeCutoff = stats.cutoffDate;
+                      final filteredDevices = _filterDevices(stats.allDevices, activeCutoff);
 
                       return Center(
                         child: ConstrainedBox(
@@ -530,7 +757,7 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                           child: ListView(
                             padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
                             children: [
-                              // 1. Grid interactivo de KPIs (Filtros Principales)
+                              // 1. Grid interactivo de KPIs (Instalaciones Reales de la App Móvil)
                               LayoutBuilder(
                                 builder: (context, constraints) {
                                   final isWide = constraints.maxWidth >= 600;
@@ -543,13 +770,13 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                     childAspectRatio: isWide ? 1.45 : 1.30,
                                     children: [
                                       _InteractiveStatCard(
-                                        label: 'Instalaciones',
-                                        value: stats.totalRegistered.toString(),
+                                        label: 'App Instalada',
+                                        value: stats.mobileInstalledTotal.toString(),
                                         icon: Icons.devices_rounded,
                                         color: const Color(0xFF0EA5E9),
                                         isSelected: _currentFilter == 'all',
-                                        subtitle: 'Todas las registradas',
-                                        onTap: () => setState(() => _currentFilter = 'all'),
+                                        subtitle: 'Android + iOS vigentes',
+                                        onTap: () => _selectFilter('all'),
                                       ),
                                       _InteractiveStatCard(
                                         label: 'Activos (30d)',
@@ -557,8 +784,8 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                         icon: Icons.bolt_rounded,
                                         color: const Color(0xFF10B981),
                                         isSelected: _currentFilter == 'active',
-                                        subtitle: 'Uso reciente en el mes',
-                                        onTap: () => setState(() => _currentFilter = 'active'),
+                                        subtitle: 'Uso móvil en el mes',
+                                        onTap: () => _selectFilter('active', expandList: true),
                                       ),
                                       _InteractiveStatCard(
                                         label: 'Inactivos (+30d)',
@@ -566,8 +793,8 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                         icon: Icons.hourglass_bottom_rounded,
                                         color: const Color(0xFFF59E0B),
                                         isSelected: _currentFilter == 'inactive',
-                                        subtitle: 'Sin uso en > 30 días',
-                                        onTap: () => setState(() => _currentFilter = 'inactive'),
+                                        subtitle: 'Móviles sin abrir >30d',
+                                        onTap: () => _selectFilter('inactive', expandList: true),
                                       ),
                                       _InteractiveStatCard(
                                         label: 'Bajas (FCM)',
@@ -575,8 +802,8 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                         icon: Icons.phonelink_erase_rounded,
                                         color: const Color(0xFFEF4444),
                                         isSelected: _currentFilter == 'uninstalled',
-                                        subtitle: 'App desinstalada / Token off',
-                                        onTap: () => setState(() => _currentFilter = 'uninstalled'),
+                                        subtitle: 'Desinstaladas detectadas',
+                                        onTap: () => _selectFilter('uninstalled', expandList: true),
                                       ),
                                     ],
                                   );
@@ -584,9 +811,9 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                               ),
                               const SizedBox(height: 16),
 
-                              // 2. Ecosistema y Distribución de Plataformas
+                              // 2. Ecosistema Móvil vs. Accesos Web
                               _SectionCard(
-                                title: 'Ecosistema y Distribución de Plataformas',
+                                title: 'Ecosistema Móvil vs. Accesos Web',
                                 isDark: isDark,
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -607,7 +834,7 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                             icon: Icons.android_rounded,
                                             color: const Color(0xFF22C55E),
                                             isSelected: _currentFilter == 'android',
-                                            onTap: () => setState(() => _currentFilter = 'android'),
+                                            onTap: () => _selectFilter('android', expandList: true),
                                           ),
                                         ),
                                         const SizedBox(width: 10),
@@ -618,21 +845,29 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                             icon: Icons.apple_rounded,
                                             color: const Color(0xFF38BDF8),
                                             isSelected: _currentFilter == 'ios',
-                                            onTap: () => setState(() => _currentFilter = 'ios'),
+                                            onTap: () => _selectFilter('ios', expandList: true),
                                           ),
                                         ),
                                         const SizedBox(width: 10),
                                         Expanded(
                                           child: _InteractivePlatformPill(
-                                            label: 'Web',
+                                            label: 'Sesiones Web',
                                             count: stats.webCount,
                                             icon: Icons.language_rounded,
                                             color: const Color(0xFFA78BFA),
                                             isSelected: _currentFilter == 'web',
-                                            onTap: () => setState(() => _currentFilter = 'web'),
+                                            onTap: () => _selectFilter('web', expandList: true),
                                           ),
                                         ),
                                       ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      'Las sesiones Web (navegadores, enlaces de WhatsApp o modo incógnito) se muestran aparte para no inflar las instalaciones reales de la app móvil.',
+                                      style: GoogleFonts.nunito(
+                                        fontSize: 11.5,
+                                        color: isDark ? Colors.white54 : Colors.black54,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -711,6 +946,38 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                           ),
                                         ),
                                       ),
+                                      if (stats.uninstalledFcm > 0) ...[
+                                        const SizedBox(height: 10),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: OutlinedButton.icon(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: const Color(0xFFEF4444),
+                                              side: BorderSide(
+                                                color: const Color(0xFFEF4444).withValues(alpha: 0.45),
+                                              ),
+                                              padding: const EdgeInsets.symmetric(vertical: 11),
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                            ),
+                                            onPressed: _isPurgingRecords
+                                                ? null
+                                                : () => _purgeUninstalledFcmRecords(stats.allDevices),
+                                            icon: _isPurgingRecords
+                                                ? const SizedBox(
+                                                    width: 16,
+                                                    height: 16,
+                                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                                  )
+                                                : const Icon(Icons.cleaning_services_rounded, size: 18),
+                                            label: Text(
+                                              _isPurgingRecords
+                                                  ? 'Limpiando registros...'
+                                                  : 'Limpiar ${stats.uninstalledFcm} bajas confirmadas de la base',
+                                              style: const TextStyle(fontWeight: FontWeight.bold),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                       if (_fcmCheckResultMessage != null) ...[
                                         const SizedBox(height: 10),
                                         Text(
@@ -895,7 +1162,7 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                             final lastSeenDate = lastSeenTs?.toDate();
 
                                             final isUninstalled = status == 'uninstalled_fcm';
-                                            final isActive = !isUninstalled && lastSeenDate != null && lastSeenDate.isAfter(cutoffDate);
+                                            final isActive = !isUninstalled && lastSeenDate != null && !lastSeenDate.isBefore(activeCutoff);
 
                                             Color platColor;
                                             IconData platIcon;
@@ -964,7 +1231,7 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                                 context: context,
                                                 doc: doc,
                                                 isDark: isDark,
-                                                cutoffDate: cutoffDate,
+                                                cutoffDate: activeCutoff,
                                               ),
                                             );
                                           },
@@ -980,9 +1247,10 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
                                 title: 'Alcance del Conteo de Telemetría',
                                 isDark: isDark,
                                 child: Text(
-                                  '• Cuenta dispositivos registrados desde la versión 1.0.37+42 en adelante.\n'
-                                  '• El conteo por FCM aplica a dispositivos que aceptaron notificaciones.\n'
-                                  '• Para el historial oficial completo de Play Store / App Store y Firebase Analytics (first_open / app_remove), revisa sus respectivas consolas web.',
+                                  '• "App Instalada" cuenta únicamente teléfonos y tablets Android/iOS vigentes (excluye bajas FCM y sesiones Web).\n'
+                                  '• Desde v1.0.89 cada dispositivo Android (ANDROID_ID hasheado) e iOS/iPad (Keychain) conserva un ID estable que sobrevive a desinstalar y reinstalar sin duplicarse.\n'
+                                  '• Puedes tocar cualquier dispositivo del listado para ver su detalle o eliminar registros antiguos/duplicados de pruebas.\n'
+                                  '• Para descargas históricas oficiales de Play Store revisa Google Play Console.',
                                   style: GoogleFonts.nunito(
                                     fontSize: 13,
                                     height: 1.45,
@@ -1056,7 +1324,7 @@ class _AdminDevicesScreenState extends ConsumerState<AdminDevicesScreen> {
         return 'WEB';
       case 'all':
       default:
-        return 'TODAS';
+        return 'APP MÓVIL';
     }
   }
 }
@@ -1619,7 +1887,7 @@ class _VersionAdoptionChart extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Muestra de los últimos $total dispositivos conectados:',
+          'Distribución sobre $total dispositivos móviles vigentes:',
           style: GoogleFonts.nunito(fontSize: 12.5, color: isDark ? Colors.white60 : Colors.black54),
         ),
         const SizedBox(height: 12),
