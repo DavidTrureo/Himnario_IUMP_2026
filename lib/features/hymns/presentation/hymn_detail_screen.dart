@@ -5560,25 +5560,61 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                             children: [
                               ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.green,
+                                  backgroundColor: const Color(0xFF16A34A),
                                   foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                onPressed: () => _resolveDuplicate(dialogContext, ref, keep: hymn2, delete: hymn1),
-                                child: Text('Conservar en ${_getCollectionName(hymn2.collection)} (Eliminar ${_getCollectionName(hymn1.collection)})'),
-                              ),
-                              ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.green,
-                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                 ),
                                 onPressed: () => _resolveDuplicate(dialogContext, ref, keep: hymn1, delete: hymn2),
-                                child: Text('Conservar en ${_getCollectionName(hymn1.collection)} (Eliminar ${_getCollectionName(hymn2.collection)})'),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '✓ Conservar #${hymn1.id} (${hymn1.title.length > 22 ? '${hymn1.title.substring(0, 22)}…' : hymn1.title})',
+                                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    Text(
+                                      'Eliminar ID ${hymn2.id} · ${_getCollectionName(hymn2.collection)}',
+                                      style: GoogleFonts.nunito(
+                                        fontSize: 11.5,
+                                        color: Colors.white.withValues(alpha: 0.9),
+                                      ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF16A34A),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                onPressed: () => _resolveDuplicate(dialogContext, ref, keep: hymn2, delete: hymn1),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '✓ Conservar #${hymn2.id} (${hymn2.title.length > 22 ? '${hymn2.title.substring(0, 22)}…' : hymn2.title})',
+                                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    Text(
+                                      'Eliminar ID ${hymn1.id} · ${_getCollectionName(hymn1.collection)}',
+                                      style: GoogleFonts.nunito(
+                                        fontSize: 11.5,
+                                        color: Colors.white.withValues(alpha: 0.9),
+                                      ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ],
+                                ),
                               ),
                               TextButton(
                                 style: TextButton.styleFrom(
@@ -5753,7 +5789,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
             style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
           ),
           content: Text(
-            '¿Estás seguro de que deseas eliminar la alabanza "${delete.title}" de la sección "${_getCollectionName(delete.collection)}"? Esta acción no se puede deshacer y conservará únicamente la versión en "${_getCollectionName(keep.collection)}".',
+            '¿Deseas eliminar "${delete.title}" (ID: ${delete.id}) de "${_getCollectionName(delete.collection)}"?\n\nSe conservará "${keep.title}" (ID: ${keep.id}) en "${_getCollectionName(keep.collection)}" y el canto eliminado quedará respaldado en la Papelera.',
             style: GoogleFonts.nunito(),
           ),
           actions: [
@@ -5764,7 +5800,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Eliminar definitivamente'),
+              child: Text('Eliminar ID ${delete.id}'),
             ),
           ],
         );

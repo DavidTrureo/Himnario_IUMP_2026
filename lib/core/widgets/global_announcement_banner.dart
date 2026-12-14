@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/app_update_service.dart';
 import '../services/global_banner_service.dart';
 
 /// Banner de aviso global sutil, compacto y descartable para la pantalla de Inicio.
@@ -119,6 +120,13 @@ class GlobalAnnouncementBanner extends ConsumerWidget {
                       InkWell(
                         borderRadius: BorderRadius.circular(20),
                         onTap: () async {
+                          if (banner.type == 'update' && AppUpdateService.isAndroidNative) {
+                            await AppUpdateService.triggerDirectUpdate(
+                              context,
+                              fallbackUrl: banner.actionUrl,
+                            );
+                            return;
+                          }
                           final uri = Uri.tryParse(banner.actionUrl!);
                           if (uri != null) {
                             await launchUrl(
@@ -148,9 +156,11 @@ class GlobalAnnouncementBanner extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(width: 4),
-                              const Icon(
-                                Icons.open_in_new_rounded,
-                                size: 12,
+                              Icon(
+                                (banner.type == 'update' && AppUpdateService.isAndroidNative)
+                                    ? Icons.download_rounded
+                                    : Icons.open_in_new_rounded,
+                                size: 13,
                                 color: Colors.white,
                               ),
                             ],

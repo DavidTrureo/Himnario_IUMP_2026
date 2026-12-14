@@ -6,7 +6,7 @@
 
 ### Plataforma Litúrgica y Musical Oficial — Iglesia Unida Metodista Pentecostal
 
-[![Versión](https://img.shields.io/badge/Versi%C3%B3n-1.0.86%2B124-0EA5E9?style=for-the-badge)](pubspec.yaml)
+[![Versión](https://img.shields.io/badge/Versi%C3%B3n-1.0.87%2B125-0EA5E9?style=for-the-badge)](pubspec.yaml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.13-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
 [![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%7C%20Functions%20%7C%20Storage%20%7C%20Hosting-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com)
@@ -210,7 +210,7 @@ Proyecto_Himnario/
 ├── firestore.indexes.json          # Índices compuestos Firestore
 ├── storage.rules                   # Reglas de seguridad Firebase Storage
 ├── firebase.json                   # Configuración de Hosting, Functions y Firestore
-├── pubspec.yaml                    # Dependencias y versión (`1.0.86+124`)
+├── pubspec.yaml                    # Dependencias y versión (`1.0.87+125`)
 └── README.md                       # Documentación del repositorio
 ```
 
