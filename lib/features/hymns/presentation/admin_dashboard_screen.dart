@@ -25,6 +25,19 @@ FirebaseFirestore? _safeFirestore() {
   return null;
 }
 
+void _openCatalogFromAdmin(
+  BuildContext context,
+  WidgetRef ref, {
+  required String collection,
+  String reviewFilter = 'all',
+}) {
+  resetCatalogFilters(ref, resetFromAdmin: false);
+  ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
+  ref.read(activeCollectionProvider.notifier).setCollection(collection);
+  ref.read(adminReviewFilterProvider.notifier).setFilter(reviewFilter);
+  context.go('/home/hymns');
+}
+
 class AdminDashboardScreen extends ConsumerStatefulWidget {
   const AdminDashboardScreen({super.key});
 
@@ -53,7 +66,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _appVersion = '1.0.87+125';
+        _appVersion = '1.0.88+126';
       });
     }
   }
@@ -132,6 +145,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
 
     if (confirmed == true && mounted) {
+      resetCatalogFilters(ref);
       await ref.read(adminModeProvider.notifier).deactivate();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -189,9 +203,13 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           children: [
             const Icon(Icons.shield_rounded, color: Colors.amber, size: 22),
             const SizedBox(width: 8),
-            Text(
-              'Panel de Control Oficial',
-              style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 19),
+            Flexible(
+              child: Text(
+                'Panel de Control Oficial',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 19),
+              ),
             ),
           ],
         ),
@@ -313,13 +331,12 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                       }
 
                       void openAuditFilter(String reviewFilter) {
-                        ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
-                        ref.read(activeCollectionProvider.notifier).setCollection('all');
-                        ref.read(showFavoritesProvider.notifier).setFavorites(false);
-                        ref.read(searchQueryProvider.notifier).updateQuery('');
-                        ref.read(activeCategoryProvider.notifier).setCategory('Todos');
-                        ref.read(adminReviewFilterProvider.notifier).setFilter(reviewFilter);
-                        context.go('/home/hymns');
+                        _openCatalogFromAdmin(
+                          context,
+                          ref,
+                          collection: 'all',
+                          reviewFilter: reviewFilter,
+                        );
                       }
 
                       final auditBlock = sectionBlock(
@@ -1081,12 +1098,7 @@ void _showCatalogBreakdownSheet({
                 isDark: isDark,
                 onExplore: () {
                   Navigator.pop(ctx);
-                  ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
-                  ref.read(activeCollectionProvider.notifier).setCollection('iump');
-                  ref.read(showFavoritesProvider.notifier).setFavorites(false);
-                  ref.read(searchQueryProvider.notifier).updateQuery('');
-                  ref.read(activeCategoryProvider.notifier).setCategory('Todos');
-                  context.go('/home/hymns');
+                  _openCatalogFromAdmin(context, ref, collection: 'iump');
                 },
               ),
               const SizedBox(height: 8),
@@ -1098,12 +1110,7 @@ void _showCatalogBreakdownSheet({
                 isDark: isDark,
                 onExplore: () {
                   Navigator.pop(ctx);
-                  ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
-                  ref.read(activeCollectionProvider.notifier).setCollection('especiales');
-                  ref.read(showFavoritesProvider.notifier).setFavorites(false);
-                  ref.read(searchQueryProvider.notifier).updateQuery('');
-                  ref.read(activeCategoryProvider.notifier).setCategory('Todos');
-                  context.go('/home/hymns');
+                  _openCatalogFromAdmin(context, ref, collection: 'especiales');
                 },
               ),
               const SizedBox(height: 8),
@@ -1115,12 +1122,7 @@ void _showCatalogBreakdownSheet({
                 isDark: isDark,
                 onExplore: () {
                   Navigator.pop(ctx);
-                  ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
-                  ref.read(activeCollectionProvider.notifier).setCollection('coros');
-                  ref.read(showFavoritesProvider.notifier).setFavorites(false);
-                  ref.read(searchQueryProvider.notifier).updateQuery('');
-                  ref.read(activeCategoryProvider.notifier).setCategory('Todos');
-                  context.go('/home/hymns');
+                  _openCatalogFromAdmin(context, ref, collection: 'coros');
                 },
               ),
               const SizedBox(height: 16),
@@ -1171,12 +1173,7 @@ void _showCatalogBreakdownSheet({
                     TextButton(
                       onPressed: () {
                         Navigator.pop(ctx);
-                        ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
-                        ref.read(activeCollectionProvider.notifier).setCollection('acordes');
-                        ref.read(showFavoritesProvider.notifier).setFavorites(false);
-                        ref.read(searchQueryProvider.notifier).updateQuery('');
-                        ref.read(activeCategoryProvider.notifier).setCategory('Todos');
-                        context.go('/home/hymns');
+                        _openCatalogFromAdmin(context, ref, collection: 'acordes');
                       },
                       child: const Text('Ver acordes'),
                     ),
@@ -1195,12 +1192,7 @@ void _showCatalogBreakdownSheet({
                   ),
                   onPressed: () {
                     Navigator.pop(ctx);
-                    ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
-                    ref.read(activeCollectionProvider.notifier).setCollection('all');
-                    ref.read(showFavoritesProvider.notifier).setFavorites(false);
-                    ref.read(searchQueryProvider.notifier).updateQuery('');
-                    ref.read(activeCategoryProvider.notifier).setCategory('Todos');
-                    context.go('/home/hymns');
+                    _openCatalogFromAdmin(context, ref, collection: 'all');
                   },
                   icon: const Icon(Icons.format_list_bulleted_rounded),
                   label: const Text('Explorar Catálogo Completo'),
@@ -1356,14 +1348,7 @@ class _ContentManagementSection extends ConsumerWidget {
             iconColor: const Color(0xFF10B981),
             title: 'Auditoría de Acordes Musicales',
             subtitle: '$acordesCount de $totalHymns cantos ya cuentan con acordes',
-            onTap: () {
-              ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
-              ref.read(activeCollectionProvider.notifier).setCollection('acordes');
-              ref.read(showFavoritesProvider.notifier).setFavorites(false);
-              ref.read(searchQueryProvider.notifier).updateQuery('');
-              ref.read(activeCategoryProvider.notifier).setCategory('Todos');
-              context.go('/home/hymns');
-            },
+            onTap: () => _openCatalogFromAdmin(context, ref, collection: 'acordes'),
           ),
           const Divider(height: 1),
 
@@ -1373,14 +1358,7 @@ class _ContentManagementSection extends ConsumerWidget {
             iconColor: const Color(0xFF0EA5E9),
             title: 'Explorador y Edición del Catálogo',
             subtitle: 'Revisa y edita títulos, letras o acordes directamente',
-            onTap: () {
-              ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
-              ref.read(activeCollectionProvider.notifier).setCollection('all');
-              ref.read(showFavoritesProvider.notifier).setFavorites(false);
-              ref.read(searchQueryProvider.notifier).updateQuery('');
-              ref.read(activeCategoryProvider.notifier).setCategory('Todos');
-              context.go('/home/hymns');
-            },
+            onTap: () => _openCatalogFromAdmin(context, ref, collection: 'all'),
           ),
         ],
       ),

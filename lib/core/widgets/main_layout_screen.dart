@@ -1,10 +1,12 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../features/hymns/presentation/hymn_list_screen.dart';
 import 'global_mini_player.dart';
 
-class MainLayoutScreen extends StatelessWidget {
+class MainLayoutScreen extends ConsumerWidget {
   final StatefulNavigationShell navigationShell;
 
   const MainLayoutScreen({
@@ -12,10 +14,15 @@ class MainLayoutScreen extends StatelessWidget {
     required this.navigationShell,
   });
 
-  void _goBranch(BuildContext context, int index) {
+  void _goBranch(BuildContext context, WidgetRef ref, int index) {
     try {
       ScaffoldMessenger.of(context).clearSnackBars();
     } catch (_) {}
+    final returningToHomeRoot =
+        index == 0 && navigationShell.currentIndex == 0;
+    if (returningToHomeRoot) {
+      resetCatalogFilters(ref);
+    }
     navigationShell.goBranch(
       index,
       initialLocation: index == navigationShell.currentIndex,
@@ -23,7 +30,7 @@ class MainLayoutScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     String currentPath = '';
     try {
@@ -34,7 +41,7 @@ class MainLayoutScreen extends StatelessWidget {
       canPop: navigationShell.currentIndex == 0,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop && navigationShell.currentIndex != 0) {
-          _goBranch(context, 0);
+          _goBranch(context, ref, 0);
         }
       },
       child: LayoutBuilder(
@@ -66,7 +73,7 @@ class MainLayoutScreen extends StatelessWidget {
                           activeIcon: Icons.home_rounded,
                           label: 'Inicio',
                           isSelected: navigationShell.currentIndex == 0,
-                          onTap: () => _goBranch(context, 0),
+                          onTap: () => _goBranch(context, ref, 0),
                           theme: theme,
                         ),
                         const SizedBox(height: 32),
@@ -75,7 +82,7 @@ class MainLayoutScreen extends StatelessWidget {
                           activeIcon: Icons.queue_music_rounded,
                           label: 'Listas',
                           isSelected: navigationShell.currentIndex == 1,
-                          onTap: () => _goBranch(context, 1),
+                          onTap: () => _goBranch(context, ref, 1),
                           theme: theme,
                         ),
                         const SizedBox(height: 32),
@@ -84,7 +91,7 @@ class MainLayoutScreen extends StatelessWidget {
                           activeIcon: Icons.favorite_rounded,
                           label: 'Favoritos',
                           isSelected: navigationShell.currentIndex == 2,
-                          onTap: () => _goBranch(context, 2),
+                          onTap: () => _goBranch(context, ref, 2),
                           theme: theme,
                         ),
                         const SizedBox(height: 32),
@@ -93,7 +100,7 @@ class MainLayoutScreen extends StatelessWidget {
                           activeIcon: Icons.apps_rounded,
                           label: 'Más',
                           isSelected: navigationShell.currentIndex == 3,
-                          onTap: () => _goBranch(context, 3),
+                          onTap: () => _goBranch(context, ref, 3),
                           theme: theme,
                         ),
                       ],
@@ -155,7 +162,7 @@ class MainLayoutScreen extends StatelessWidget {
                             activeIcon: Icons.home_rounded,
                             label: 'Inicio',
                             isSelected: navigationShell.currentIndex == 0,
-                            onTap: () => _goBranch(context, 0),
+                            onTap: () => _goBranch(context, ref, 0),
                             theme: theme,
                           ),
                           _NavBarItem(
@@ -163,7 +170,7 @@ class MainLayoutScreen extends StatelessWidget {
                             activeIcon: Icons.queue_music_rounded,
                             label: 'Listas',
                             isSelected: navigationShell.currentIndex == 1,
-                            onTap: () => _goBranch(context, 1),
+                            onTap: () => _goBranch(context, ref, 1),
                             theme: theme,
                           ),
                           _NavBarItem(
@@ -171,7 +178,7 @@ class MainLayoutScreen extends StatelessWidget {
                             activeIcon: Icons.favorite_rounded,
                             label: 'Favoritos',
                             isSelected: navigationShell.currentIndex == 2,
-                            onTap: () => _goBranch(context, 2),
+                            onTap: () => _goBranch(context, ref, 2),
                             theme: theme,
                           ),
                           _NavBarItem(
@@ -179,7 +186,7 @@ class MainLayoutScreen extends StatelessWidget {
                             activeIcon: Icons.apps_rounded,
                             label: 'Más',
                             isSelected: navigationShell.currentIndex == 3,
-                            onTap: () => _goBranch(context, 3),
+                            onTap: () => _goBranch(context, ref, 3),
                             theme: theme,
                           ),
                         ],

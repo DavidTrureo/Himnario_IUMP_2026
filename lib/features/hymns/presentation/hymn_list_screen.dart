@@ -354,6 +354,32 @@ final adminReviewFilterProvider =
   return AdminReviewFilterNotifier();
 });
 
+/// Restablece los filtros transitorios del catálogo para evitar que estados
+/// previos (p. ej. desde las tarjetas de auditoría del Panel Admin) persistan
+/// al regresar al Inicio, abrir el Buscador Global o cambiar de colección.
+void resetCatalogFilters(
+  WidgetRef ref, {
+  bool resetFromAdmin = true,
+  bool resetFavoritesFlag = true,
+  bool resetSearch = true,
+}) {
+  if (resetFromAdmin) {
+    ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(false);
+  }
+  if (resetFavoritesFlag) {
+    ref.read(showFavoritesProvider.notifier).setFavorites(false);
+  }
+  if (resetSearch) {
+    ref.read(searchQueryProvider.notifier).updateQueryImmediately('');
+  }
+  ref.read(activeCategoryProvider.notifier).setCategory('Todos');
+  ref.read(selectedToneFilterProvider.notifier).setTone('Todos');
+  ref.read(onlyChordsFilterProvider.notifier).setOnlyChords(false);
+  ref.read(onlyAudioFilterProvider.notifier).setOnlyAudio(false);
+  ref.read(onlyScoresFilterProvider.notifier).setOnlyScores(false);
+  ref.read(adminReviewFilterProvider.notifier).setFilter('all');
+}
+
 // Provider para filtrar los himnos cargados
 final filteredHymnsProvider = Provider.family<AsyncValue<List<Hymn>>, bool>((
   ref,
@@ -560,7 +586,7 @@ final filteredHymnsProvider = Provider.family<AsyncValue<List<Hymn>>, bool>((
       result = result.where((hymn) => hymn.sheetMusicUrls.isNotEmpty).toList();
     }
 
-    if (adminMode && adminReviewFilter != 'all') {
+    if (!isFavoritesTab && adminMode && adminReviewFilter != 'all') {
       if (adminReviewFilter == 'pending') {
         result = result.where((hymn) => !hymn.isReviewed).toList();
       } else if (adminReviewFilter == 'reviewed') {
@@ -587,14 +613,19 @@ final filteredHymnsProvider = Provider.family<AsyncValue<List<Hymn>>, bool>((
       }).toList();
     }
 
-    if (activeCollection == 'iump' &&
+    if (!showFavorites &&
+        activeCollection == 'iump' &&
         activeCategory != 'Todos' &&
         categoryNumbers.containsKey(activeCategory)) {
       final allowedIds = categoryNumbers[activeCategory]!;
       result = result.where((hymn) => allowedIds.contains(hymn.id)).toList();
-    } else if (activeCollection == 'especiales' && activeCategory != 'Todos') {
+    } else if (!showFavorites &&
+        activeCollection == 'especiales' &&
+        activeCategory != 'Todos') {
       result = result.where((hymn) => hymn.category == activeCategory).toList();
-    } else if (activeCollection == 'coros' && activeCategory != 'Todos') {
+    } else if (!showFavorites &&
+        activeCollection == 'coros' &&
+        activeCategory != 'Todos') {
       if (activeCategory == 'Con Acordes') {
         result = result.where((hymn) => hymn.lyrics.contains('[')).toList();
       } else if (activeCategory == 'Menores') {
@@ -1380,8 +1411,25 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
     }
   }
 
+  void _returnToAdminDashboard() {
+    final router = GoRouter.maybeOf(context);
+    resetCatalogFilters(ref);
+    if (router != null) {
+      router.go('/home');
+      router.push('/admin-dashboard');
+    } else if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<String>(_activeSearchProvider, (previous, next) {
+      if (next.isEmpty && _searchBarController.text.isNotEmpty) {
+        _searchBarController.clear();
+      }
+    });
+
     final filteredHymnsAsync = ref.watch(
       filteredHymnsProvider(widget.isFavoritesTab),
     );
@@ -1393,6 +1441,11 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
     final selectedTone = ref.watch(selectedToneFilterProvider);
     final onlyChords = ref.watch(onlyChordsFilterProvider);
     final adminMode = ref.watch(adminModeProvider);
+    final fromAdmin =
+        !widget.isFavoritesTab && ref.watch(fromAdminNavigationProvider);
+    final adminReviewFilter = ref.watch(adminReviewFilterProvider);
+    final hasActiveAdminReviewFilter =
+        !widget.isFavoritesTab && adminMode && adminReviewFilter != 'all';
     final duplicateKeysAsync = adminMode
         ? ref.watch(duplicateHymnsKeysProvider)
         : null;
@@ -1411,7 +1464,8 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
         selectedTone != 'Todos' ||
         onlyChords ||
         onlyAudio ||
-        onlyScores;
+        onlyScores ||
+        hasActiveAdminReviewFilter;
     final showFilterBar =
         activeCollection == 'iump' ||
         activeCollection == 'especiales' ||
@@ -1422,6 +1476,15 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
 
     String getTitle() {
       if (showFavorites) return 'Mis Favoritos';
+      if (hasActiveAdminReviewFilter) {
+        return switch (adminReviewFilter) {
+          'pending' => 'Cantos Pendientes',
+          'reviewed' => 'Cantos Revisados',
+          'david' => 'Auditoría · David',
+          'mariapaz' => 'Auditoría · María Paz',
+          _ => 'Buscador Global',
+        };
+      }
       if (activeCollection == 'especiales') return 'Alabanzas Especiales';
       if (activeCollection == 'coros') return 'Coros de Avivamiento';
       if (activeCollection == 'all') return 'Buscador Global';
@@ -1431,7 +1494,14 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
 
     final currentQuery = ref.watch(searchQueryProvider);
 
-    return Scaffold(
+    return PopScope(
+      canPop: !fromAdmin,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && fromAdmin) {
+          _returnToAdminDashboard();
+        }
+      },
+      child: Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
@@ -1519,28 +1589,22 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                       });
                                     },
                                   )
-                                else if (ref.watch(fromAdminNavigationProvider))
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 4),
-                                    child: ElevatedButton.icon(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(0xFFF59E0B).withValues(alpha: 0.16),
-                                        foregroundColor: const Color(0xFFF59E0B),
-                                        elevation: 0,
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-                                        minimumSize: const Size(0, 36),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(12),
-                                          side: const BorderSide(color: Color(0xFFF59E0B), width: 1.2),
+                                else if (fromAdmin)
+                                  IconButton(
+                                    tooltip: 'Volver al Panel Admin',
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                                      foregroundColor: const Color(0xFFF59E0B),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                        side: BorderSide(
+                                          color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                                          width: 1,
                                         ),
                                       ),
-                                      onPressed: () {
-                                        ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(false);
-                                        context.push('/admin-dashboard');
-                                      },
-                                      icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                                      label: const Text('Panel Admin', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
                                     ),
+                                    onPressed: _returnToAdminDashboard,
+                                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
                                   )
                                 else if (Navigator.canPop(context))
                                   IconButton(
@@ -1551,15 +1615,50 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                   const SizedBox(width: 8),
                                 const SizedBox(width: 8),
                                 Expanded(
-                                  child: Text(
-                                    _isMultiSelectMode
-                                        ? '${_selectedKeys.length} seleccionados'
-                                        : getTitle(),
-                                    style: GoogleFonts.outfit(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 26,
-                                      color: theme.colorScheme.onSurface,
-                                    ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        _isMultiSelectMode
+                                            ? '${_selectedKeys.length} seleccionados'
+                                            : getTitle(),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.outfit(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: fromAdmin ? 21 : 24,
+                                          height: 1.15,
+                                          color: theme.colorScheme.onSurface,
+                                        ),
+                                      ),
+                                      if (!_isMultiSelectMode && fromAdmin)
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.shield_rounded,
+                                              size: 12,
+                                              color: Color(0xFFF59E0B),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Flexible(
+                                              child: Text(
+                                                'Panel Admin · Toca un canto para editar',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: GoogleFonts.nunito(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: isDark
+                                                      ? const Color(0xFFFCD34D).withValues(alpha: 0.85)
+                                                      : const Color(0xFFB45309),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                    ],
                                   ),
                                 ),
                                 if (!_isMultiSelectMode) ...[
@@ -1869,65 +1968,7 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                               ref,
                               activeCollection,
                               activeCategory,
-                            ),
-
-                          // Banner contextual de navegación desde Administrador
-                          if (ref.watch(fromAdminNavigationProvider))
-                            Container(
-                              margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF59E0B).withValues(alpha: isDark ? 0.16 : 0.10),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
-                                  width: 1.2,
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.shield_rounded, size: 20, color: Color(0xFFF59E0B)),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Explorando Catálogo como Administrador',
-                                          style: GoogleFonts.outfit(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.bold,
-                                            color: isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309),
-                                          ),
-                                        ),
-                                        Text(
-                                          'Toca cualquier canto para editar título, letra o acordes.',
-                                          style: GoogleFonts.nunito(
-                                            fontSize: 11.5,
-                                            color: isDark ? Colors.white60 : Colors.black54,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFF59E0B),
-                                      foregroundColor: Colors.white,
-                                      elevation: 0,
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                      minimumSize: const Size(0, 32),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                    ),
-                                    onPressed: () {
-                                      ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(false);
-                                      context.push('/admin-dashboard');
-                                    },
-                                    icon: const Icon(Icons.arrow_back_rounded, size: 14),
-                                    label: const Text('Volver al Panel', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                  ),
-                                ],
-                              ),
+                              fromAdmin: fromAdmin,
                             ),
 
                           // Panel Administrador de Revisión de Duplicados en Pares (1 vs 1)
@@ -2042,11 +2083,19 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                     Icon(
                                       showFavorites
                                           ? Icons.favorite_border_rounded
-                                          : Icons.search_off_rounded,
+                                          : (hasActiveAdminReviewFilter && query.isEmpty
+                                              ? (adminReviewFilter == 'pending'
+                                                  ? Icons.verified_rounded
+                                                  : Icons.fact_check_outlined)
+                                              : Icons.search_off_rounded),
                                       size: 64,
-                                      color: isDark
-                                          ? Colors.white24
-                                          : Colors.black12,
+                                      color: (hasActiveAdminReviewFilter &&
+                                              adminReviewFilter == 'pending' &&
+                                              query.isEmpty)
+                                          ? const Color(0xFF10B981).withValues(alpha: 0.7)
+                                          : (isDark
+                                              ? Colors.white24
+                                              : Colors.black12),
                                     ),
                                     const SizedBox(height: 16),
                                     Text(
@@ -2054,7 +2103,15 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                           ? (query.isNotEmpty
                                               ? 'No se encontraron cantos con "$query"'
                                               : 'Aún no tienes cantos en tus favoritos')
-                                          : 'No se encontraron himnos locales',
+                                          : (hasActiveAdminReviewFilter && query.isEmpty
+                                              ? switch (adminReviewFilter) {
+                                                  'pending' => '¡Excelente! No hay cantos pendientes de revisión',
+                                                  'reviewed' => 'Aún no hay cantos marcados como revisados',
+                                                  'david' => 'David aún no tiene cantos firmados en esta vista',
+                                                  'mariapaz' => 'María Paz aún no tiene cantos firmados en esta vista',
+                                                  _ => 'No se encontraron himnos locales',
+                                                }
+                                              : 'No se encontraron himnos locales'),
                                       style: GoogleFonts.outfit(
                                         fontSize: 18,
                                         color: isDark ? Colors.white70 : Colors.black87,
@@ -2062,6 +2119,31 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                       ),
                                       textAlign: TextAlign.center,
                                     ),
+                                    if (hasActiveAdminReviewFilter && query.isEmpty) ...[
+                                      const SizedBox(height: 18),
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                            vertical: 11,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(14),
+                                          ),
+                                        ),
+                                        onPressed: () {
+                                          ref
+                                              .read(adminReviewFilterProvider.notifier)
+                                              .setFilter('all');
+                                          _resetScrollToTop();
+                                        },
+                                        icon: const Icon(Icons.filter_alt_off_rounded, size: 18),
+                                        label: Text(
+                                          'Ver todos los cantos',
+                                          style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                    ],
                                     if (showFavorites && query.isEmpty) ...[
                                       const SizedBox(height: 8),
                                       Text(
@@ -2093,9 +2175,8 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                           ),
                                         ),
                                         onPressed: () {
-                                          ref.read(showFavoritesProvider.notifier).setFavorites(false);
+                                          resetCatalogFilters(ref);
                                           ref.read(activeCollectionProvider.notifier).setCollection('all');
-                                          ref.read(searchQueryProvider.notifier).updateQueryImmediately('');
                                           context.go('/home/hymns');
                                         },
                                       ),
@@ -3233,17 +3314,32 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                     child: const Icon(Icons.add),
                   ),
                 )),
+      ),
     );
   }
 
   Widget _buildQuickFilterChip(
     WidgetRef ref,
     String name,
-    String activeCategory,
-  ) {
+    String activeCategory, {
+    bool isTodosClearAll = false,
+  }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final isSelected = activeCategory == name;
+    final onlyAudio = ref.watch(onlyAudioFilterProvider);
+    final onlyScores = ref.watch(onlyScoresFilterProvider);
+    final onlyChords = ref.watch(onlyChordsFilterProvider);
+    final adminMode = ref.watch(adminModeProvider);
+    final adminReviewFilter = ref.watch(adminReviewFilterProvider);
+    final hasAnyQuickFilter =
+        onlyAudio ||
+        onlyScores ||
+        onlyChords ||
+        (!widget.isFavoritesTab && adminMode && adminReviewFilter != 'all');
+
+    final isSelected = name == 'Todos'
+        ? (activeCategory == 'Todos' && !hasAnyQuickFilter)
+        : activeCategory == name;
     return Padding(
       padding: const EdgeInsets.only(right: 8.0),
       child: ChoiceChip(
@@ -3266,7 +3362,15 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         onSelected: (selected) {
-          if (selected) {
+          if (name == 'Todos' && isTodosClearAll) {
+            ref.read(activeCategoryProvider.notifier).setCategory('Todos');
+            ref.read(onlyAudioFilterProvider.notifier).setOnlyAudio(false);
+            ref.read(onlyScoresFilterProvider.notifier).setOnlyScores(false);
+            ref.read(onlyChordsFilterProvider.notifier).setOnlyChords(false);
+            if (!widget.isFavoritesTab) {
+              ref.read(adminReviewFilterProvider.notifier).setFilter('all');
+            }
+          } else if (selected) {
             ref.read(activeCategoryProvider.notifier).setCategory(name);
           } else {
             ref.read(activeCategoryProvider.notifier).setCategory('Todos');
@@ -3280,8 +3384,9 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
   Widget _buildHorizontalFilterChips(
     WidgetRef ref,
     String activeCollection,
-    String activeCategory,
-  ) {
+    String activeCategory, {
+    bool fromAdmin = false,
+  }) {
     final onlyAudio = ref.watch(onlyAudioFilterProvider);
     final onlyScores = ref.watch(onlyScoresFilterProvider);
     final onlyChords = ref.watch(onlyChordsFilterProvider);
@@ -3291,7 +3396,9 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
     final isDark = theme.brightness == Brightness.dark;
 
     final List<String> chips;
-    if (activeCollection == 'especiales') {
+    if (widget.isFavoritesTab) {
+      chips = ['Todos'];
+    } else if (activeCollection == 'especiales') {
       chips = ['Todos', 'Coro Nacional', 'Coros Unidos'];
     } else if (activeCollection == 'coros') {
       chips = [
@@ -3320,6 +3427,262 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
       chips = ['Todos'];
     }
 
+    final mediaChips = <Widget>[
+      // Filtro rápido: Con Audio
+      Padding(
+        padding: const EdgeInsets.only(right: 8.0),
+        child: FilterChip(
+          avatar: Icon(
+            Icons.headphones_rounded,
+            size: 16,
+            color: onlyAudio ? Colors.white : Colors.amber,
+          ),
+          label: const Text('Con Audio'),
+          labelStyle: GoogleFonts.outfit(
+            fontWeight: onlyAudio ? FontWeight.bold : FontWeight.w600,
+            fontSize: 13,
+            color: onlyAudio
+                ? Colors.white
+                : (isDark ? Colors.amber[200] : Colors.amber[900]),
+          ),
+          selected: onlyAudio,
+          selectedColor: Colors.amber[700],
+          backgroundColor: isDark
+              ? Colors.amber.withValues(alpha: 0.12)
+              : Colors.amber.withValues(alpha: 0.08),
+          side: BorderSide(
+            color: onlyAudio
+                ? Colors.amber[700]!
+                : Colors.amber.withValues(alpha: 0.35),
+            width: 1.1,
+          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          onSelected: (val) {
+            ref.read(onlyAudioFilterProvider.notifier).setOnlyAudio(val);
+            _resetScrollToTop();
+          },
+        ),
+      ),
+      // Filtro rápido: Con Partitura
+      Padding(
+        padding: const EdgeInsets.only(right: 8.0),
+        child: FilterChip(
+          avatar: Icon(
+            Icons.menu_book_rounded,
+            size: 16,
+            color: onlyScores ? Colors.white : const Color(0xFF8B5CF6),
+          ),
+          label: const Text('Con Partitura'),
+          labelStyle: GoogleFonts.outfit(
+            fontWeight: onlyScores ? FontWeight.bold : FontWeight.w600,
+            fontSize: 13,
+            color: onlyScores
+                ? Colors.white
+                : (isDark ? const Color(0xFFA78BFA) : const Color(0xFF6D28D9)),
+          ),
+          selected: onlyScores,
+          selectedColor: const Color(0xFF7C3AED),
+          backgroundColor: isDark
+              ? const Color(0xFF8B5CF6).withValues(alpha: 0.12)
+              : const Color(0xFF8B5CF6).withValues(alpha: 0.08),
+          side: BorderSide(
+            color: onlyScores
+                ? const Color(0xFF7C3AED)
+                : const Color(0xFF8B5CF6).withValues(alpha: 0.35),
+            width: 1.1,
+          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          onSelected: (val) {
+            ref.read(onlyScoresFilterProvider.notifier).setOnlyScores(val);
+            _resetScrollToTop();
+          },
+        ),
+      ),
+      // Filtro rápido: Con Acordes
+      Padding(
+        padding: const EdgeInsets.only(right: 8.0),
+        child: FilterChip(
+          avatar: Icon(
+            Icons.music_note_rounded,
+            size: 16,
+            color: onlyChords ? Colors.white : const Color(0xFF10B981),
+          ),
+          label: const Text('Con Acordes'),
+          labelStyle: GoogleFonts.outfit(
+            fontWeight: onlyChords ? FontWeight.bold : FontWeight.w600,
+            fontSize: 13,
+            color: onlyChords
+                ? Colors.white
+                : (isDark ? const Color(0xFF34D399) : const Color(0xFF047857)),
+          ),
+          selected: onlyChords,
+          selectedColor: const Color(0xFF059669),
+          backgroundColor: isDark
+              ? const Color(0xFF10B981).withValues(alpha: 0.12)
+              : const Color(0xFF10B981).withValues(alpha: 0.08),
+          side: BorderSide(
+            color: onlyChords
+                ? const Color(0xFF059669)
+                : const Color(0xFF10B981).withValues(alpha: 0.35),
+            width: 1.1,
+          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          onSelected: (val) {
+            ref.read(onlyChordsFilterProvider.notifier).setOnlyChords(val);
+            _resetScrollToTop();
+          },
+        ),
+      ),
+    ];
+
+    final adminAuditChips = (adminMode && !widget.isFavoritesTab)
+        ? <Widget>[
+            // Filtro: Pendientes de Revisión
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: FilterChip(
+                avatar: Icon(
+                  Icons.pending_actions_rounded,
+                  size: 16,
+                  color: adminReviewFilter == 'pending' ? Colors.white : Colors.amber.shade700,
+                ),
+                label: const Text('Pendientes'),
+                labelStyle: GoogleFonts.outfit(
+                  fontWeight: adminReviewFilter == 'pending' ? FontWeight.bold : FontWeight.w600,
+                  fontSize: 13,
+                  color: adminReviewFilter == 'pending'
+                      ? Colors.white
+                      : (isDark ? Colors.amber[200] : Colors.amber[900]),
+                ),
+                selected: adminReviewFilter == 'pending',
+                selectedColor: Colors.amber[700],
+                backgroundColor: isDark
+                    ? Colors.amber.withValues(alpha: 0.12)
+                    : Colors.amber.withValues(alpha: 0.08),
+                side: BorderSide(
+                  color: adminReviewFilter == 'pending'
+                      ? Colors.amber[700]!
+                      : Colors.amber.withValues(alpha: 0.35),
+                  width: 1.1,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                onSelected: (val) {
+                  ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'pending' : 'all');
+                  _resetScrollToTop();
+                },
+              ),
+            ),
+            // Filtro: Revisados y Listos
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: FilterChip(
+                avatar: Icon(
+                  Icons.verified_rounded,
+                  size: 16,
+                  color: adminReviewFilter == 'reviewed' ? Colors.white : const Color(0xFF10B981),
+                ),
+                label: const Text('Revisados'),
+                labelStyle: GoogleFonts.outfit(
+                  fontWeight: adminReviewFilter == 'reviewed' ? FontWeight.bold : FontWeight.w600,
+                  fontSize: 13,
+                  color: adminReviewFilter == 'reviewed'
+                      ? Colors.white
+                      : (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857)),
+                ),
+                selected: adminReviewFilter == 'reviewed',
+                selectedColor: const Color(0xFF059669),
+                backgroundColor: isDark
+                    ? const Color(0xFF10B981).withValues(alpha: 0.12)
+                    : const Color(0xFF10B981).withValues(alpha: 0.08),
+                side: BorderSide(
+                  color: adminReviewFilter == 'reviewed'
+                      ? const Color(0xFF059669)
+                      : const Color(0xFF10B981).withValues(alpha: 0.35),
+                  width: 1.1,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                onSelected: (val) {
+                  ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'reviewed' : 'all');
+                  _resetScrollToTop();
+                },
+              ),
+            ),
+            // Filtro: Revisados por David
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: FilterChip(
+                avatar: Icon(
+                  Icons.person_rounded,
+                  size: 16,
+                  color: adminReviewFilter == 'david' ? Colors.white : const Color(0xFF2563EB),
+                ),
+                label: const Text('Por David'),
+                labelStyle: GoogleFonts.outfit(
+                  fontWeight: adminReviewFilter == 'david' ? FontWeight.bold : FontWeight.w600,
+                  fontSize: 13,
+                  color: adminReviewFilter == 'david'
+                      ? Colors.white
+                      : (isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8)),
+                ),
+                selected: adminReviewFilter == 'david',
+                selectedColor: const Color(0xFF2563EB),
+                backgroundColor: isDark
+                    ? const Color(0xFF2563EB).withValues(alpha: 0.12)
+                    : const Color(0xFF2563EB).withValues(alpha: 0.08),
+                side: BorderSide(
+                  color: adminReviewFilter == 'david'
+                      ? const Color(0xFF2563EB)
+                      : const Color(0xFF2563EB).withValues(alpha: 0.35),
+                  width: 1.1,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                onSelected: (val) {
+                  ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'david' : 'all');
+                  _resetScrollToTop();
+                },
+              ),
+            ),
+            // Filtro: Revisados por María Paz
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: FilterChip(
+                avatar: Icon(
+                  Icons.verified_user_rounded,
+                  size: 16,
+                  color: adminReviewFilter == 'mariapaz' ? Colors.white : const Color(0xFF9333EA),
+                ),
+                label: const Text('Por María Paz'),
+                labelStyle: GoogleFonts.outfit(
+                  fontWeight: adminReviewFilter == 'mariapaz' ? FontWeight.bold : FontWeight.w600,
+                  fontSize: 13,
+                  color: adminReviewFilter == 'mariapaz'
+                      ? Colors.white
+                      : (isDark ? const Color(0xFFD8B4FE) : const Color(0xFF7E22CE)),
+                ),
+                selected: adminReviewFilter == 'mariapaz',
+                selectedColor: const Color(0xFF9333EA),
+                backgroundColor: isDark
+                    ? const Color(0xFF9333EA).withValues(alpha: 0.12)
+                    : const Color(0xFF9333EA).withValues(alpha: 0.08),
+                side: BorderSide(
+                  color: adminReviewFilter == 'mariapaz'
+                      ? const Color(0xFF9333EA)
+                      : const Color(0xFF9333EA).withValues(alpha: 0.35),
+                  width: 1.1,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                onSelected: (val) {
+                  ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'mariapaz' : 'all');
+                  _resetScrollToTop();
+                },
+              ),
+            ),
+          ]
+        : const <Widget>[];
+
+    final prioritizeAuditChips =
+        adminAuditChips.isNotEmpty && (fromAdmin || adminReviewFilter != 'all');
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 12.0),
       child: SizedBox(
@@ -3329,255 +3692,16 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16.0),
           physics: const BouncingScrollPhysics(),
           children: [
-            ...chips.map((c) => _buildQuickFilterChip(ref, c, activeCategory)),
-            // Filtro rápido: Con Audio
-            Padding(
-              padding: const EdgeInsets.only(right: 8.0),
-              child: FilterChip(
-                avatar: Icon(
-                  Icons.headphones_rounded,
-                  size: 16,
-                  color: onlyAudio ? Colors.white : Colors.amber,
-                ),
-                label: const Text('Con Audio'),
-                labelStyle: GoogleFonts.outfit(
-                  fontWeight: onlyAudio ? FontWeight.bold : FontWeight.w600,
-                  fontSize: 13,
-                  color: onlyAudio
-                      ? Colors.white
-                      : (isDark ? Colors.amber[200] : Colors.amber[900]),
-                ),
-                selected: onlyAudio,
-                selectedColor: Colors.amber[700],
-                backgroundColor: isDark
-                    ? Colors.amber.withValues(alpha: 0.12)
-                    : Colors.amber.withValues(alpha: 0.08),
-                side: BorderSide(
-                  color: onlyAudio
-                      ? Colors.amber[700]!
-                      : Colors.amber.withValues(alpha: 0.35),
-                  width: 1.1,
-                ),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                onSelected: (val) {
-                  ref.read(onlyAudioFilterProvider.notifier).setOnlyAudio(val);
-                  _resetScrollToTop();
-                },
-              ),
+            _buildQuickFilterChip(
+              ref,
+              chips.first,
+              activeCategory,
+              isTodosClearAll: true,
             ),
-            // Filtro rápido: Con Partitura
-            Padding(
-              padding: const EdgeInsets.only(right: 8.0),
-              child: FilterChip(
-                avatar: Icon(
-                  Icons.menu_book_rounded,
-                  size: 16,
-                  color: onlyScores ? Colors.white : const Color(0xFF8B5CF6),
-                ),
-                label: const Text('Con Partitura'),
-                labelStyle: GoogleFonts.outfit(
-                  fontWeight: onlyScores ? FontWeight.bold : FontWeight.w600,
-                  fontSize: 13,
-                  color: onlyScores
-                      ? Colors.white
-                      : (isDark ? const Color(0xFFA78BFA) : const Color(0xFF6D28D9)),
-                ),
-                selected: onlyScores,
-                selectedColor: const Color(0xFF7C3AED),
-                backgroundColor: isDark
-                    ? const Color(0xFF8B5CF6).withValues(alpha: 0.12)
-                    : const Color(0xFF8B5CF6).withValues(alpha: 0.08),
-                side: BorderSide(
-                  color: onlyScores
-                      ? const Color(0xFF7C3AED)
-                      : const Color(0xFF8B5CF6).withValues(alpha: 0.35),
-                  width: 1.1,
-                ),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                onSelected: (val) {
-                  ref.read(onlyScoresFilterProvider.notifier).setOnlyScores(val);
-                  _resetScrollToTop();
-                },
-              ),
-            ),
-            // Filtro rápido: Con Acordes
-            Padding(
-              padding: const EdgeInsets.only(right: 8.0),
-              child: FilterChip(
-                avatar: Icon(
-                  Icons.music_note_rounded,
-                  size: 16,
-                  color: onlyChords ? Colors.white : const Color(0xFF10B981),
-                ),
-                label: const Text('Con Acordes'),
-                labelStyle: GoogleFonts.outfit(
-                  fontWeight: onlyChords ? FontWeight.bold : FontWeight.w600,
-                  fontSize: 13,
-                  color: onlyChords
-                      ? Colors.white
-                      : (isDark ? const Color(0xFF34D399) : const Color(0xFF047857)),
-                ),
-                selected: onlyChords,
-                selectedColor: const Color(0xFF059669),
-                backgroundColor: isDark
-                    ? const Color(0xFF10B981).withValues(alpha: 0.12)
-                    : const Color(0xFF10B981).withValues(alpha: 0.08),
-                side: BorderSide(
-                  color: onlyChords
-                      ? const Color(0xFF059669)
-                      : const Color(0xFF10B981).withValues(alpha: 0.35),
-                  width: 1.1,
-                ),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                onSelected: (val) {
-                  ref.read(onlyChordsFilterProvider.notifier).setOnlyChords(val);
-                  _resetScrollToTop();
-                },
-              ),
-            ),
-            // Filtros de Auditoría para Administrador
-            if (adminMode) ...[
-              // Filtro: Pendientes de Revisión
-              Padding(
-                padding: const EdgeInsets.only(right: 8.0),
-                child: FilterChip(
-                  avatar: Icon(
-                    Icons.pending_actions_rounded,
-                    size: 16,
-                    color: adminReviewFilter == 'pending' ? Colors.white : Colors.amber.shade700,
-                  ),
-                  label: const Text('Pendientes'),
-                  labelStyle: GoogleFonts.outfit(
-                    fontWeight: adminReviewFilter == 'pending' ? FontWeight.bold : FontWeight.w600,
-                    fontSize: 13,
-                    color: adminReviewFilter == 'pending'
-                        ? Colors.white
-                        : (isDark ? Colors.amber[200] : Colors.amber[900]),
-                  ),
-                  selected: adminReviewFilter == 'pending',
-                  selectedColor: Colors.amber[700],
-                  backgroundColor: isDark
-                      ? Colors.amber.withValues(alpha: 0.12)
-                      : Colors.amber.withValues(alpha: 0.08),
-                  side: BorderSide(
-                    color: adminReviewFilter == 'pending'
-                        ? Colors.amber[700]!
-                        : Colors.amber.withValues(alpha: 0.35),
-                    width: 1.1,
-                  ),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  onSelected: (val) {
-                    ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'pending' : 'all');
-                    _resetScrollToTop();
-                  },
-                ),
-              ),
-              // Filtro: Revisados y Listos
-              Padding(
-                padding: const EdgeInsets.only(right: 8.0),
-                child: FilterChip(
-                  avatar: Icon(
-                    Icons.verified_rounded,
-                    size: 16,
-                    color: adminReviewFilter == 'reviewed' ? Colors.white : const Color(0xFF10B981),
-                  ),
-                  label: const Text('Revisados'),
-                  labelStyle: GoogleFonts.outfit(
-                    fontWeight: adminReviewFilter == 'reviewed' ? FontWeight.bold : FontWeight.w600,
-                    fontSize: 13,
-                    color: adminReviewFilter == 'reviewed'
-                        ? Colors.white
-                        : (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857)),
-                  ),
-                  selected: adminReviewFilter == 'reviewed',
-                  selectedColor: const Color(0xFF059669),
-                  backgroundColor: isDark
-                      ? const Color(0xFF10B981).withValues(alpha: 0.12)
-                      : const Color(0xFF10B981).withValues(alpha: 0.08),
-                  side: BorderSide(
-                    color: adminReviewFilter == 'reviewed'
-                        ? const Color(0xFF059669)
-                        : const Color(0xFF10B981).withValues(alpha: 0.35),
-                    width: 1.1,
-                  ),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  onSelected: (val) {
-                    ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'reviewed' : 'all');
-                    _resetScrollToTop();
-                  },
-                ),
-              ),
-              // Filtro: Revisados por David
-              Padding(
-                padding: const EdgeInsets.only(right: 8.0),
-                child: FilterChip(
-                  avatar: Icon(
-                    Icons.person_rounded,
-                    size: 16,
-                    color: adminReviewFilter == 'david' ? Colors.white : const Color(0xFF2563EB),
-                  ),
-                  label: const Text('Por David'),
-                  labelStyle: GoogleFonts.outfit(
-                    fontWeight: adminReviewFilter == 'david' ? FontWeight.bold : FontWeight.w600,
-                    fontSize: 13,
-                    color: adminReviewFilter == 'david'
-                        ? Colors.white
-                        : (isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8)),
-                  ),
-                  selected: adminReviewFilter == 'david',
-                  selectedColor: const Color(0xFF2563EB),
-                  backgroundColor: isDark
-                      ? const Color(0xFF2563EB).withValues(alpha: 0.12)
-                      : const Color(0xFF2563EB).withValues(alpha: 0.08),
-                  side: BorderSide(
-                    color: adminReviewFilter == 'david'
-                        ? const Color(0xFF2563EB)
-                        : const Color(0xFF2563EB).withValues(alpha: 0.35),
-                    width: 1.1,
-                  ),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  onSelected: (val) {
-                    ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'david' : 'all');
-                    _resetScrollToTop();
-                  },
-                ),
-              ),
-              // Filtro: Revisados por María Paz
-              Padding(
-                padding: const EdgeInsets.only(right: 8.0),
-                child: FilterChip(
-                  avatar: Icon(
-                    Icons.verified_user_rounded,
-                    size: 16,
-                    color: adminReviewFilter == 'mariapaz' ? Colors.white : const Color(0xFF9333EA),
-                  ),
-                  label: const Text('Por María Paz'),
-                  labelStyle: GoogleFonts.outfit(
-                    fontWeight: adminReviewFilter == 'mariapaz' ? FontWeight.bold : FontWeight.w600,
-                    fontSize: 13,
-                    color: adminReviewFilter == 'mariapaz'
-                        ? Colors.white
-                        : (isDark ? const Color(0xFFD8B4FE) : const Color(0xFF7E22CE)),
-                  ),
-                  selected: adminReviewFilter == 'mariapaz',
-                  selectedColor: const Color(0xFF9333EA),
-                  backgroundColor: isDark
-                      ? const Color(0xFF9333EA).withValues(alpha: 0.12)
-                      : const Color(0xFF9333EA).withValues(alpha: 0.08),
-                  side: BorderSide(
-                    color: adminReviewFilter == 'mariapaz'
-                        ? const Color(0xFF9333EA)
-                        : const Color(0xFF9333EA).withValues(alpha: 0.35),
-                    width: 1.1,
-                  ),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  onSelected: (val) {
-                    ref.read(adminReviewFilterProvider.notifier).setFilter(val ? 'mariapaz' : 'all');
-                    _resetScrollToTop();
-                  },
-                ),
-              ),
-            ],
+            if (prioritizeAuditChips) ...adminAuditChips,
+            ...chips.skip(1).map((c) => _buildQuickFilterChip(ref, c, activeCategory)),
+            ...mediaChips,
+            if (!prioritizeAuditChips) ...adminAuditChips,
           ],
         ),
       ),
@@ -3599,6 +3723,8 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
             final onlyChords = ref.watch(onlyChordsFilterProvider);
             final onlyAudio = ref.watch(onlyAudioFilterProvider);
             final onlyScores = ref.watch(onlyScoresFilterProvider);
+            final adminMode = ref.watch(adminModeProvider);
+            final adminReviewFilter = ref.watch(adminReviewFilterProvider);
 
             final List<Map<String, dynamic>> categories;
             if (activeCollection == 'especiales') {
@@ -3782,7 +3908,10 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                               selectedTone != 'Todos' ||
                               onlyChords ||
                               onlyAudio ||
-                              onlyScores)
+                              onlyScores ||
+                              (!widget.isFavoritesTab &&
+                                  adminMode &&
+                                  adminReviewFilter != 'all'))
                             TextButton.icon(
                               icon: const Icon(Icons.refresh_rounded, size: 16),
                               label: const Text(
@@ -3805,6 +3934,11 @@ class _HymnListScreenState extends ConsumerState<HymnListScreen> {
                                 ref
                                     .read(onlyScoresFilterProvider.notifier)
                                     .setOnlyScores(false);
+                                if (!widget.isFavoritesTab) {
+                                  ref
+                                      .read(adminReviewFilterProvider.notifier)
+                                      .setFilter('all');
+                                }
                                 setModalState(() {});
                               },
                             ),

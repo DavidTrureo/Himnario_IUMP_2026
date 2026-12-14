@@ -304,10 +304,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         child: TextField(
                           readOnly: true,
                           onTap: () {
-                            ref.read(showFavoritesProvider.notifier).setFavorites(false);
-                            ref.read(searchQueryProvider.notifier).updateQuery('');
+                            resetCatalogFilters(ref);
                             ref.read(activeCollectionProvider.notifier).setCollection('all');
-                            ref.read(activeCategoryProvider.notifier).setCategory('Todos');
                             context.push('/home/hymns', extra: {'autoFocusSearch': true});
                           },
                           decoration: InputDecoration(
@@ -494,14 +492,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         context.push('/setlists');
                         return;
                       }
+                      resetCatalogFilters(ref);
                       if (isFavoritesOnly) {
                         ref.read(showFavoritesProvider.notifier).setFavorites(true);
                       } else {
                         ref.read(activeCollectionProvider.notifier).setCollection(collection!);
-                        ref.read(showFavoritesProvider.notifier).setFavorites(false);
                       }
-                      ref.read(searchQueryProvider.notifier).updateQuery('');
-                      ref.read(activeCategoryProvider.notifier).setCategory('Todos');
                       context.push('/home/hymns');
                     },
               borderRadius: BorderRadius.circular(24),
