@@ -652,102 +652,248 @@ class _LiveKpiGrid extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final firestore = _safeFirestore();
     final installsRef = firestore?.collection('device_installs');
-    final cutoff = Timestamp.fromDate(DateTime.now().subtract(const Duration(days: 30)));
+    final now = DateTime.now();
+    final cutoff = Timestamp.fromDate(now.subtract(const Duration(days: 30)));
+    final weekCutoff = Timestamp.fromDate(now.subtract(const Duration(days: 7)));
+    final weeklyNewUsersFuture = installsRef
+        ?.where('firstSeenAt', isGreaterThanOrEqualTo: weekCutoff)
+        .count()
+        .get();
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 600;
-        final isDesktop = constraints.maxWidth >= 960;
-        return GridView(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: isWide ? 4 : 2,
-            crossAxisSpacing: isDesktop ? 16 : 12,
-            mainAxisSpacing: isDesktop ? 16 : 12,
-            mainAxisExtent: isDesktop ? 138 : (isWide ? 134 : 132),
-          ),
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
+    return FutureBuilder<AggregateQuerySnapshot>(
+      future: weeklyNewUsersFuture,
+      builder: (context, weeklySnap) {
+        final weeklyNewCount = weeklySnap.hasData ? (weeklySnap.data!.count ?? 0) : 0;
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // KPI 1: Sugerencias Pendientes
-            StreamBuilder<QuerySnapshot>(
-              stream: firestore
-                  ?.collection('cantos_sugeridos')
-                  .where('status', isEqualTo: 'pending')
-                  .snapshots(),
-              builder: (context, snapshot) {
-                final count = snapshot.hasData ? snapshot.data!.docs.length : 0;
-                return _KpiCard(
-                  isDark: isDark,
-                  title: 'Sugerencias IA',
-                  value: count.toString(),
-                  subtitle: count == 0 ? 'Al día (0 pendientes)' : 'Requieren revisión',
-                  icon: Icons.mark_email_unread_rounded,
-                  color: count > 0 ? const Color(0xFFF59E0B) : const Color(0xFF10B981),
-                  onTap: () => context.push('/admin-suggestions'),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 600;
+                final isDesktop = constraints.maxWidth >= 960;
+                return GridView(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: isWide ? 4 : 2,
+                    crossAxisSpacing: isDesktop ? 16 : 12,
+                    mainAxisSpacing: isDesktop ? 16 : 12,
+                    mainAxisExtent: isDesktop ? 138 : (isWide ? 134 : 132),
+                  ),
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    // KPI 1: Sugerencias Pendientes
+                    StreamBuilder<QuerySnapshot>(
+                      stream: firestore
+                          ?.collection('cantos_sugeridos')
+                          .where('status', isEqualTo: 'pending')
+                          .snapshots(),
+                      builder: (context, snapshot) {
+                        final count = snapshot.hasData ? snapshot.data!.docs.length : 0;
+                        return _KpiCard(
+                          isDark: isDark,
+                          title: 'Sugerencias IA',
+                          value: count.toString(),
+                          subtitle: count == 0 ? 'Al día (0 pendientes)' : 'Requieren revisión',
+                          icon: Icons.mark_email_unread_rounded,
+                          color: count > 0 ? const Color(0xFFF59E0B) : const Color(0xFF10B981),
+                          onTap: () => context.push('/admin-suggestions'),
+                        );
+                      },
+                    ),
+
+                    // KPI 2: Dispositivos Instalados
+                    FutureBuilder<AggregateQuerySnapshot>(
+                      future: installsRef?.count().get(),
+                      builder: (context, snapshot) {
+                        final count = snapshot.hasData ? snapshot.data!.count ?? 0 : 0;
+                        return _KpiCard(
+                          isDark: isDark,
+                          title: 'Instalaciones',
+                          value: count.toString(),
+                          subtitle: weeklyNewCount > 0
+                              ? '+$weeklyNewCount esta semana'
+                              : 'Dispositivos registrados',
+                          icon: Icons.devices_rounded,
+                          color: const Color(0xFF0EA5E9),
+                          onTap: () => context.push('/admin-devices?filter=all'),
+                        );
+                      },
+                    ),
+
+                    // KPI 3: Activos en 30 días
+                    FutureBuilder<AggregateQuerySnapshot>(
+                      future: installsRef
+                          ?.where('installStatus', isEqualTo: 'active')
+                          .where('lastSeenAt', isGreaterThanOrEqualTo: cutoff)
+                          .count()
+                          .get(),
+                      builder: (context, snapshot) {
+                        final count = snapshot.hasData ? snapshot.data!.count ?? 0 : 0;
+                        return _KpiCard(
+                          isDark: isDark,
+                          title: 'Activos (30d)',
+                          value: count.toString(),
+                          subtitle: 'Uso reciente en el mes',
+                          icon: Icons.bolt_rounded,
+                          color: const Color(0xFF10B981),
+                          onTap: () => context.push('/admin-devices?filter=active'),
+                        );
+                      },
+                    ),
+
+                    // KPI 4: Total de Cantos en Base de Datos (Auditoría Ejecutiva)
+                    _KpiCard(
+                      isDark: isDark,
+                      title: 'Repertorio Total',
+                      value: totalHymns > 0 ? totalHymns.toString() : '2.989',
+                      subtitle: 'IUMP + Especiales + Coros',
+                      icon: Icons.library_music_rounded,
+                      color: const Color(0xFF8B5CF6),
+                      onTap: () => _showCatalogBreakdownSheet(
+                        context: context,
+                        ref: ref,
+                        isDark: isDark,
+                        totalHymns: totalHymns,
+                        iumpCount: iumpCount,
+                        espCount: espCount,
+                        corosCount: corosCount,
+                        acordesCount: acordesCount,
+                      ),
+                    ),
+                  ],
                 );
               },
             ),
-
-            // KPI 2: Dispositivos Instalados
-            FutureBuilder<AggregateQuerySnapshot>(
-              future: installsRef?.count().get(),
-              builder: (context, snapshot) {
-                final count = snapshot.hasData ? snapshot.data!.count ?? 0 : 0;
-                return _KpiCard(
-                  isDark: isDark,
-                  title: 'Instalaciones',
-                  value: count.toString(),
-                  subtitle: 'Dispositivos registrados',
-                  icon: Icons.devices_rounded,
-                  color: const Color(0xFF0EA5E9),
-                  onTap: () => context.push('/admin-devices?filter=all'),
-                );
-              },
-            ),
-
-            // KPI 3: Activos en 30 días
-            FutureBuilder<AggregateQuerySnapshot>(
-              future: installsRef
-                  ?.where('installStatus', isEqualTo: 'active')
-                  .where('lastSeenAt', isGreaterThanOrEqualTo: cutoff)
-                  .count()
-                  .get(),
-              builder: (context, snapshot) {
-                final count = snapshot.hasData ? snapshot.data!.count ?? 0 : 0;
-                return _KpiCard(
-                  isDark: isDark,
-                  title: 'Activos (30d)',
-                  value: count.toString(),
-                  subtitle: 'Uso reciente en el mes',
-                  icon: Icons.bolt_rounded,
-                  color: const Color(0xFF10B981),
-                  onTap: () => context.push('/admin-devices?filter=active'),
-                );
-              },
-            ),
-
-            // KPI 4: Total de Cantos en Base de Datos (Auditoría Ejecutiva)
-            _KpiCard(
+            const SizedBox(height: 12),
+            _WeeklyNewUsersBanner(
               isDark: isDark,
-              title: 'Repertorio Total',
-              value: totalHymns > 0 ? totalHymns.toString() : '2.989',
-              subtitle: 'IUMP + Especiales + Coros',
-              icon: Icons.library_music_rounded,
-              color: const Color(0xFF8B5CF6),
-              onTap: () => _showCatalogBreakdownSheet(
-                context: context,
-                ref: ref,
-                isDark: isDark,
-                totalHymns: totalHymns,
-                iumpCount: iumpCount,
-                espCount: espCount,
-                corosCount: corosCount,
-                acordesCount: acordesCount,
-              ),
+              weeklyNewCount: weeklyNewCount,
+              isLoading: weeklySnap.connectionState == ConnectionState.waiting && !weeklySnap.hasData,
+              onTap: () => context.push('/admin-devices?filter=all'),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+class _WeeklyNewUsersBanner extends StatelessWidget {
+  final bool isDark;
+  final int weeklyNewCount;
+  final bool isLoading;
+  final VoidCallback onTap;
+
+  const _WeeklyNewUsersBanner({
+    required this.isDark,
+    required this.weeklyNewCount,
+    required this.isLoading,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasGrowth = weeklyNewCount > 0;
+    final accent = hasGrowth ? const Color(0xFF10B981) : const Color(0xFF0EA5E9);
+    final headline = isLoading
+        ? 'Calculando nuevos usuarios de esta semana...'
+        : (weeklyNewCount == 1
+            ? 'Esta semana se sumó 1 nuevo usuario'
+            : 'Esta semana se sumaron $weeklyNewCount nuevos usuarios');
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: isDark
+                  ? [
+                      accent.withValues(alpha: hasGrowth ? 0.16 : 0.08),
+                      const Color(0xFF1E293B).withValues(alpha: 0.72),
+                    ]
+                  : [
+                      accent.withValues(alpha: hasGrowth ? 0.12 : 0.06),
+                      Colors.white,
+                    ],
+            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: accent.withValues(alpha: isDark ? 0.34 : 0.25),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  hasGrowth ? Icons.trending_up_rounded : Icons.group_add_rounded,
+                  color: accent,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      headline,
+                      style: GoogleFonts.outfit(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      'Nuevas instalaciones registradas en los últimos 7 días',
+                      style: GoogleFonts.nunito(
+                        fontSize: 11.5,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!isLoading && hasGrowth) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '+$weeklyNewCount',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 6),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: isDark ? Colors.white38 : Colors.black38,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
