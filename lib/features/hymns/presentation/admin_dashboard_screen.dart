@@ -66,7 +66,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _appVersion = '1.0.88+126';
+        _appVersion = '1.0.89+127';
       });
     }
   }
@@ -648,6 +648,88 @@ class _AdminHeaderCard extends ConsumerWidget {
   }
 }
 
+class _MobileDashboardPulse {
+  final int installedCount;
+  final int active30dCount;
+  final int weeklyNewCount;
+
+  const _MobileDashboardPulse({
+    required this.installedCount,
+    required this.active30dCount,
+    required this.weeklyNewCount,
+  });
+}
+
+Future<_MobileDashboardPulse> _fetchMobileDashboardPulse(
+  CollectionReference<Map<String, dynamic>> installsRef,
+) async {
+  final now = DateTime.now();
+  final cutoff30d = Timestamp.fromDate(now.subtract(const Duration(days: 30)));
+  final cutoff7d = Timestamp.fromDate(now.subtract(const Duration(days: 7)));
+
+  try {
+    final snaps = await Future.wait<AggregateQuerySnapshot>([
+      installsRef
+          .where('platform', isEqualTo: 'android')
+          .where('installStatus', isEqualTo: 'active')
+          .count()
+          .get(),
+      installsRef
+          .where('platform', isEqualTo: 'ios')
+          .where('installStatus', isEqualTo: 'active')
+          .count()
+          .get(),
+      installsRef
+          .where('platform', isEqualTo: 'android')
+          .where('installStatus', isEqualTo: 'active')
+          .where('lastSeenAt', isGreaterThanOrEqualTo: cutoff30d)
+          .count()
+          .get(),
+      installsRef
+          .where('platform', isEqualTo: 'ios')
+          .where('installStatus', isEqualTo: 'active')
+          .where('lastSeenAt', isGreaterThanOrEqualTo: cutoff30d)
+          .count()
+          .get(),
+      installsRef
+          .where('platform', isEqualTo: 'android')
+          .where('firstSeenAt', isGreaterThanOrEqualTo: cutoff7d)
+          .count()
+          .get(),
+      installsRef
+          .where('platform', isEqualTo: 'ios')
+          .where('firstSeenAt', isGreaterThanOrEqualTo: cutoff7d)
+          .count()
+          .get(),
+    ]);
+
+    return _MobileDashboardPulse(
+      installedCount: (snaps[0].count ?? 0) + (snaps[1].count ?? 0),
+      active30dCount: (snaps[2].count ?? 0) + (snaps[3].count ?? 0),
+      weeklyNewCount: (snaps[4].count ?? 0) + (snaps[5].count ?? 0),
+    );
+  } catch (_) {
+    // Respaldo seguro si un índice compuesto aún está construyéndose
+    final fallbackSnaps = await Future.wait<AggregateQuerySnapshot>([
+      installsRef.where('installStatus', isEqualTo: 'active').count().get(),
+      installsRef
+          .where('installStatus', isEqualTo: 'active')
+          .where('lastSeenAt', isGreaterThanOrEqualTo: cutoff30d)
+          .count()
+          .get(),
+      installsRef
+          .where('firstSeenAt', isGreaterThanOrEqualTo: cutoff7d)
+          .count()
+          .get(),
+    ]);
+    return _MobileDashboardPulse(
+      installedCount: fallbackSnaps[0].count ?? 0,
+      active30dCount: fallbackSnaps[1].count ?? 0,
+      weeklyNewCount: fallbackSnaps[2].count ?? 0,
+    );
+  }
+}
+
 class _LiveKpiGrid extends ConsumerWidget {
   final bool isDark;
   final int totalHymns;
@@ -669,18 +751,16 @@ class _LiveKpiGrid extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final firestore = _safeFirestore();
     final installsRef = firestore?.collection('device_installs');
-    final now = DateTime.now();
-    final cutoff = Timestamp.fromDate(now.subtract(const Duration(days: 30)));
-    final weekCutoff = Timestamp.fromDate(now.subtract(const Duration(days: 7)));
-    final weeklyNewUsersFuture = installsRef
-        ?.where('firstSeenAt', isGreaterThanOrEqualTo: weekCutoff)
-        .count()
-        .get();
+    final pulseFuture =
+        installsRef != null ? _fetchMobileDashboardPulse(installsRef) : null;
 
-    return FutureBuilder<AggregateQuerySnapshot>(
-      future: weeklyNewUsersFuture,
-      builder: (context, weeklySnap) {
-        final weeklyNewCount = weeklySnap.hasData ? (weeklySnap.data!.count ?? 0) : 0;
+    return FutureBuilder<_MobileDashboardPulse>(
+      future: pulseFuture,
+      builder: (context, pulseSnap) {
+        final pulse = pulseSnap.data;
+        final installedCount = pulse?.installedCount ?? 0;
+        final active30dCount = pulse?.active30dCount ?? 0;
+        final weeklyNewCount = pulse?.weeklyNewCount ?? 0;
 
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -719,44 +799,28 @@ class _LiveKpiGrid extends ConsumerWidget {
                       },
                     ),
 
-                    // KPI 2: Dispositivos Instalados
-                    FutureBuilder<AggregateQuerySnapshot>(
-                      future: installsRef?.count().get(),
-                      builder: (context, snapshot) {
-                        final count = snapshot.hasData ? snapshot.data!.count ?? 0 : 0;
-                        return _KpiCard(
-                          isDark: isDark,
-                          title: 'Instalaciones',
-                          value: count.toString(),
-                          subtitle: weeklyNewCount > 0
-                              ? '+$weeklyNewCount esta semana'
-                              : 'Dispositivos registrados',
-                          icon: Icons.devices_rounded,
-                          color: const Color(0xFF0EA5E9),
-                          onTap: () => context.push('/admin-devices?filter=all'),
-                        );
-                      },
+                    // KPI 2: App Móvil Instalada (Android + iOS vigentes)
+                    _KpiCard(
+                      isDark: isDark,
+                      title: 'App Instalada',
+                      value: installedCount.toString(),
+                      subtitle: weeklyNewCount > 0
+                          ? '+$weeklyNewCount esta semana'
+                          : 'Android + iOS vigentes',
+                      icon: Icons.devices_rounded,
+                      color: const Color(0xFF0EA5E9),
+                      onTap: () => context.push('/admin-devices?filter=all'),
                     ),
 
-                    // KPI 3: Activos en 30 días
-                    FutureBuilder<AggregateQuerySnapshot>(
-                      future: installsRef
-                          ?.where('installStatus', isEqualTo: 'active')
-                          .where('lastSeenAt', isGreaterThanOrEqualTo: cutoff)
-                          .count()
-                          .get(),
-                      builder: (context, snapshot) {
-                        final count = snapshot.hasData ? snapshot.data!.count ?? 0 : 0;
-                        return _KpiCard(
-                          isDark: isDark,
-                          title: 'Activos (30d)',
-                          value: count.toString(),
-                          subtitle: 'Uso reciente en el mes',
-                          icon: Icons.bolt_rounded,
-                          color: const Color(0xFF10B981),
-                          onTap: () => context.push('/admin-devices?filter=active'),
-                        );
-                      },
+                    // KPI 3: Activos Móviles en 30 días
+                    _KpiCard(
+                      isDark: isDark,
+                      title: 'Activos (30d)',
+                      value: active30dCount.toString(),
+                      subtitle: 'Uso móvil en el mes',
+                      icon: Icons.bolt_rounded,
+                      color: const Color(0xFF10B981),
+                      onTap: () => context.push('/admin-devices?filter=active'),
                     ),
 
                     // KPI 4: Total de Cantos en Base de Datos (Auditoría Ejecutiva)
@@ -786,7 +850,7 @@ class _LiveKpiGrid extends ConsumerWidget {
             _WeeklyNewUsersBanner(
               isDark: isDark,
               weeklyNewCount: weeklyNewCount,
-              isLoading: weeklySnap.connectionState == ConnectionState.waiting && !weeklySnap.hasData,
+              isLoading: pulseSnap.connectionState == ConnectionState.waiting && !pulseSnap.hasData,
               onTap: () => context.push('/admin-devices?filter=all'),
             ),
           ],

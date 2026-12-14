@@ -3,17 +3,23 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Servicio ligero de telemetría silenciosa (Firebase Analytics + registro
 /// esporádico de dispositivo en Firestore para el panel de administración).
 class AppTelemetryService {
+  static const MethodChannel _deviceIdChannel = MethodChannel(
+    'org.iump.himnario2026/device_id',
+  );
+
   static const String keyDeviceId = 'device_id';
   static const String keyRegisteredOnce = 'device_reg_registered_once';
   static const String keyLastVersion = 'device_reg_last_version';
   static const String keyLastSyncMs = 'device_reg_last_sync_ms';
   static const String keyLastFcmToken = 'device_reg_last_fcm_token';
+  static const String keyNativeSeedSynced = 'device_reg_native_seed_synced';
   static const Duration syncInterval = Duration(days: 7);
 
   static const Set<String> _allowedPlatforms = {
@@ -26,14 +32,58 @@ class AppTelemetryService {
     'other',
   };
 
+  static Future<String?> _fetchNativeStableDeviceId({String? seedId}) async {
+    if (kIsWeb) return null;
+    try {
+      final raw = await _deviceIdChannel.invokeMethod<String>(
+        'getStableDeviceId',
+        seedId != null ? <String, dynamic>{'seedId': seedId} : null,
+      );
+      final trimmed = (raw ?? '').trim();
+      if (trimmed.length >= 6 && trimmed.length <= 120) {
+        return trimmed;
+      }
+    } catch (_) {
+      // Fallback silencioso si la plataforma no expone el canal nativo
+    }
+    return null;
+  }
+
   /// Obtiene o crea el identificador anónimo estable del dispositivo.
-  static Future<String> getOrCreateDeviceId(SharedPreferences prefs) async {
-    String deviceId = prefs.getString(keyDeviceId) ?? '';
-    if (deviceId.isEmpty) {
+  ///
+  /// - En instalaciones ya existentes conserva su `deviceId` previo para no
+  ///   generar doble conteo al actualizar (y en iOS lo respalda en Keychain).
+  /// - En instalaciones nuevas o reinstalaciones usa un ID nativo estable
+  ///   (SHA-256 de ANDROID_ID en Android / Keychain en iOS) que sobrevive a
+  ///   desinstalar y volver a instalar sin duplicar registros.
+  static Future<String> getOrCreateDeviceId(
+    SharedPreferences prefs, {
+    Future<String?> Function({String? seedId})? nativeIdFetcher,
+  }) async {
+    final fetcher = nativeIdFetcher ?? _fetchNativeStableDeviceId;
+    String deviceId = (prefs.getString(keyDeviceId) ?? '').trim();
+
+    if (deviceId.isNotEmpty) {
+      final seedSynced = prefs.getBool(keyNativeSeedSynced) ?? false;
+      if (!seedSynced && !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        try {
+          await fetcher(seedId: deviceId);
+          await prefs.setBool(keyNativeSeedSynced, true);
+        } catch (_) {}
+      }
+      return deviceId;
+    }
+
+    final nativeId = await fetcher();
+    if (nativeId != null && nativeId.length >= 6 && nativeId.length <= 120) {
+      deviceId = nativeId;
+      await prefs.setBool(keyNativeSeedSynced, true);
+    } else {
       deviceId =
           'dev_${DateTime.now().microsecondsSinceEpoch}_${Random().nextInt(10000)}';
-      await prefs.setString(keyDeviceId, deviceId);
     }
+
+    await prefs.setString(keyDeviceId, deviceId);
     return deviceId;
   }
 
@@ -127,7 +177,7 @@ class AppTelemetryService {
       final rawVersion = info.buildNumber.isNotEmpty
           ? '${info.version}+${info.buildNumber}'
           : info.version;
-      final appVersion = rawVersion.trim().isEmpty ? '1.0.87+125' : rawVersion.trim();
+      final appVersion = rawVersion.trim().isEmpty ? '1.0.89+127' : rawVersion.trim();
       final nowMs = DateTime.now().millisecondsSinceEpoch;
 
       if (!shouldSyncDeviceRegistration(

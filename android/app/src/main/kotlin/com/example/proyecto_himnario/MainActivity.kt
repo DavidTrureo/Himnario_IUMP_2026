@@ -3,6 +3,8 @@ package com.example.proyecto_himnario
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import java.security.MessageDigest
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.appupdate.AppUpdateOptions
@@ -17,6 +19,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val BROWSER_CHANNEL = "org.iump.himnario2026/browser"
     private val UPDATE_CHANNEL = "org.iump.himnario2026/app_update"
+    private val DEVICE_ID_CHANNEL = "org.iump.himnario2026/device_id"
     private val UPDATE_REQUEST_CODE = 5107
 
     private lateinit var appUpdateManager: AppUpdateManager
@@ -118,6 +121,27 @@ class MainActivity : FlutterActivity() {
                         }
                 }
 
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEVICE_ID_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getStableDeviceId" -> {
+                    try {
+                        val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                        if (!androidId.isNullOrBlank() && androidId != "9774d56d682e549c") {
+                            val digest = MessageDigest.getInstance("SHA-256")
+                                .digest("himnario_iump_android_v1:$androidId".toByteArray(Charsets.UTF_8))
+                            val hex = digest.joinToString("") { "%02x".format(it) }.take(24)
+                            result.success("and_$hex")
+                        } else {
+                            result.success(null)
+                        }
+                    } catch (_: Exception) {
+                        result.success(null)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
