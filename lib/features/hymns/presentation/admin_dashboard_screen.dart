@@ -53,7 +53,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _appVersion = '1.0.86+124';
+        _appVersion = '1.0.87+125';
       });
     }
   }
@@ -312,6 +312,16 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                         );
                       }
 
+                      void openAuditFilter(String reviewFilter) {
+                        ref.read(fromAdminNavigationProvider.notifier).setFromAdmin(true);
+                        ref.read(activeCollectionProvider.notifier).setCollection('all');
+                        ref.read(showFavoritesProvider.notifier).setFavorites(false);
+                        ref.read(searchQueryProvider.notifier).updateQuery('');
+                        ref.read(activeCategoryProvider.notifier).setCategory('Todos');
+                        ref.read(adminReviewFilterProvider.notifier).setFilter(reviewFilter);
+                        context.go('/home/hymns');
+                      }
+
                       final auditBlock = sectionBlock(
                         'Auditoría y Verificación de Cantos',
                         _AuditProgressSection(
@@ -322,6 +332,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                           progress: reviewProgress,
                           davidCount: davidReviewedCount,
                           mariaPazCount: mariaPazReviewedCount,
+                          onSelectFilter: openAuditFilter,
                         ),
                       );
 
@@ -1483,6 +1494,7 @@ class _AuditProgressSection extends StatelessWidget {
   final double progress;
   final int davidCount;
   final int mariaPazCount;
+  final void Function(String reviewFilter) onSelectFilter;
 
   const _AuditProgressSection({
     required this.isDark,
@@ -1492,6 +1504,7 @@ class _AuditProgressSection extends StatelessWidget {
     required this.progress,
     required this.davidCount,
     required this.mariaPazCount,
+    required this.onSelectFilter,
   });
 
   @override
@@ -1572,79 +1585,107 @@ class _AuditProgressSection extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => onSelectFilter('reviewed'),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.25)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    child: Ink(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.28)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 16),
-                          const SizedBox(width: 6),
+                          Row(
+                            children: [
+                              const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 16),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Revisados',
+                                  style: GoogleFonts.nunito(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? Colors.white70 : Colors.black54,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 16,
+                                color: const Color(0xFF10B981).withValues(alpha: 0.7),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
                           Text(
-                            'Revisados',
-                            style: GoogleFonts.nunito(
-                              fontSize: 12,
+                            '$reviewedCount cantos',
+                            style: GoogleFonts.outfit(
+                              fontSize: 17,
                               fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white70 : Colors.black54,
+                              color: const Color(0xFF10B981),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$reviewedCount cantos',
-                        style: GoogleFonts.outfit(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xFF10B981),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => onSelectFilter('pending'),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    child: Ink(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.amber.withValues(alpha: 0.32)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.pending_actions_rounded, color: Colors.amber.shade700, size: 16),
-                          const SizedBox(width: 6),
+                          Row(
+                            children: [
+                              Icon(Icons.pending_actions_rounded, color: Colors.amber.shade700, size: 16),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Pendientes',
+                                  style: GoogleFonts.nunito(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? Colors.white70 : Colors.black54,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 16,
+                                color: Colors.amber.shade700.withValues(alpha: 0.75),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
                           Text(
-                            'Pendientes',
-                            style: GoogleFonts.nunito(
-                              fontSize: 12,
+                            '$pendingCount cantos',
+                            style: GoogleFonts.outfit(
+                              fontSize: 17,
                               fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white70 : Colors.black54,
+                              color: Colors.amber.shade700,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$pendingCount cantos',
-                        style: GoogleFonts.outfit(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.amber.shade700,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -1653,7 +1694,6 @@ class _AuditProgressSection extends StatelessWidget {
           if (davidCount > 0 || mariaPazCount > 0) ...[
             const SizedBox(height: 12),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF1F5F9),
                 borderRadius: BorderRadius.circular(14),
@@ -1664,67 +1704,96 @@ class _AuditProgressSection extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 13,
-                          backgroundColor: const Color(0xFF2563EB).withValues(alpha: 0.2),
-                          child: const Icon(Icons.person_rounded, size: 14, color: Color(0xFF2563EB)),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => onSelectFilter('david'),
+                        borderRadius: const BorderRadius.horizontal(left: Radius.circular(14)),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          child: Row(
                             children: [
-                              Text(
-                                'David',
-                                style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                              CircleAvatar(
+                                radius: 13,
+                                backgroundColor: const Color(0xFF2563EB).withValues(alpha: 0.2),
+                                child: const Icon(Icons.person_rounded, size: 14, color: Color(0xFF2563EB)),
                               ),
-                              Text(
-                                '$davidCount cantos',
-                                style: GoogleFonts.nunito(
-                                  fontSize: 11,
-                                  color: const Color(0xFF2563EB),
-                                  fontWeight: FontWeight.bold,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'David',
+                                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                                    ),
+                                    Text(
+                                      '$davidCount cantos',
+                                      style: GoogleFonts.nunito(
+                                        fontSize: 11,
+                                        color: const Color(0xFF2563EB),
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
                                 ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 16,
+                                color: const Color(0xFF2563EB).withValues(alpha: 0.7),
                               ),
                             ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                   Container(height: 28, width: 1, color: isDark ? Colors.white12 : Colors.black12),
-                  const SizedBox(width: 12),
                   Expanded(
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 13,
-                          backgroundColor: const Color(0xFF9333EA).withValues(alpha: 0.2),
-                          child: const Icon(Icons.verified_user_rounded, size: 14, color: Color(0xFF9333EA)),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => onSelectFilter('mariapaz'),
+                        borderRadius: const BorderRadius.horizontal(right: Radius.circular(14)),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          child: Row(
                             children: [
-                              Text(
-                                'María Paz',
-                                style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                              CircleAvatar(
+                                radius: 13,
+                                backgroundColor: const Color(0xFF9333EA).withValues(alpha: 0.2),
+                                child: const Icon(Icons.verified_user_rounded, size: 14, color: Color(0xFF9333EA)),
                               ),
-                              Text(
-                                '$mariaPazCount cantos',
-                                style: GoogleFonts.nunito(
-                                  fontSize: 11,
-                                  color: const Color(0xFF9333EA),
-                                  fontWeight: FontWeight.bold,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'María Paz',
+                                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                                    ),
+                                    Text(
+                                      '$mariaPazCount cantos',
+                                      style: GoogleFonts.nunito(
+                                        fontSize: 11,
+                                        color: const Color(0xFF9333EA),
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
                                 ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 16,
+                                color: const Color(0xFF9333EA).withValues(alpha: 0.7),
                               ),
                             ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ],

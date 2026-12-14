@@ -389,7 +389,7 @@ class _DuplicatePairsDialogState extends ConsumerState<DuplicatePairsDialog> {
               onPressed: _isProcessing ? null : () => _deleteHymn(hymn, pair),
               icon: const Icon(Icons.delete_forever_rounded, size: 18, color: Colors.white),
               label: Text(
-                'Eliminar ${isA ? "Canto A" : "Canto B"}',
+                'Eliminar ID ${hymn.id} (${hymn.collectionName})',
                 style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white),
               ),
               style: ElevatedButton.styleFrom(

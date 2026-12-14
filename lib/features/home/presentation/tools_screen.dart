@@ -8,6 +8,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../hymns/domain/hymn.dart';
 import '../../hymns/presentation/widgets/projection_guide_sheet.dart';
+import '../../../core/services/app_update_service.dart';
+import '../../../core/services/global_banner_service.dart';
 
 class ToolsScreen extends ConsumerWidget {
   const ToolsScreen({super.key});
@@ -148,6 +150,32 @@ class ToolsScreen extends ConsumerWidget {
               iconColor: const Color(0xFF6366F1),
               onTap: () {
                 context.push('/my-suggestions');
+              },
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (AppUpdateService.isAndroidNative) ...[
+            Builder(
+              builder: (context) {
+                final updateStatus = ref.watch(playUpdateStatusProvider).asData?.value;
+                final hasUpdate = updateStatus != null &&
+                    (updateStatus.updateAvailable || updateStatus.downloaded);
+                return _ToolCard(
+                  title: hasUpdate ? 'Actualización Disponible' : 'Actualizar Aplicación',
+                  subtitle: updateStatus?.downloaded == true
+                      ? 'Descarga lista: toca para reiniciar y aplicar ahora'
+                      : (hasUpdate
+                          ? 'Nueva versión lista — toca para actualizar directo aquí'
+                          : 'Comprueba e instala mejoras directo desde la app'),
+                  icon: Icons.system_update_rounded,
+                  iconColor: const Color(0xFF10B981),
+                  badgeCount: hasUpdate ? 1 : 0,
+                  onTap: () => AppUpdateService.triggerDirectUpdate(
+                    context,
+                    fallbackUrl: GlobalBannerService.playStoreUrl,
+                    showUpToDateMessage: true,
+                  ),
+                );
               },
             ),
             const SizedBox(height: 16),
