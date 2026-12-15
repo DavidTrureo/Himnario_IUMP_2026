@@ -128,8 +128,26 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const SplashScreen(),
     ),
     StatefulShellRoute.indexedStack(
-      builder: (context, state, navigationShell) {
-        return MainLayoutScreen(navigationShell: navigationShell);
+      pageBuilder: (context, state, navigationShell) {
+        return CustomTransitionPage<void>(
+          key: state.pageKey,
+          transitionDuration: const Duration(milliseconds: 220),
+          reverseTransitionDuration: const Duration(milliseconds: 150),
+          child: MainLayoutScreen(navigationShell: navigationShell),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            final fade = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+            );
+            return ColoredBox(
+              color: const Color(0xFF020617),
+              child: FadeTransition(
+                opacity: fade,
+                child: child,
+              ),
+            );
+          },
+        );
       },
       branches: [
         // Tab 1: Home

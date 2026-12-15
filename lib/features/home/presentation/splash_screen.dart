@@ -20,6 +20,7 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   bool _hasRedirected = false;
+  bool _isExiting = false;
   late AnimationController _glowController;
 
   @override
@@ -45,14 +46,14 @@ class _SplashScreenState extends State<SplashScreen>
       }
     });
 
-    // Punto dulce UX (1.05s): identidad institucional 100% legible mientras
-    // finaliza la precarga paralela del catálogo sin bloquear el arranque.
+    // Punto dulce UX (~0.95s de exhibición + 0.18s fade-out limpio antes de entrar al Inicio):
+    // identidad 100% legible sin superposición visual entre pantallas.
     unawaited(_waitAndNavigate());
   }
 
   Future<void> _waitAndNavigate() async {
     await Future.wait([
-      Future<void>.delayed(const Duration(milliseconds: 1050)),
+      Future<void>.delayed(const Duration(milliseconds: 950)),
       Hymn.ensureAssetsPreloaded().timeout(
         const Duration(milliseconds: 1300),
         onTimeout: () {},
@@ -65,6 +66,14 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _navigateToHome() async {
     if (_hasRedirected || !mounted) return;
     _hasRedirected = true;
+
+    // Desvanecemos completamente el contenido del Splash sobre #020617 antes de cambiar de ruta
+    // para garantizar una transición cinematográfica limpia sin superposición con Inicio.
+    if (mounted) {
+      setState(() => _isExiting = true);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 190));
+    if (!mounted) return;
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -102,7 +111,15 @@ class _SplashScreenState extends State<SplashScreen>
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _navigateToHome, // Tap to skip instantáneo
-        child: SizedBox.expand(
+        child: AnimatedOpacity(
+          opacity: _isExiting ? 0.0 : 1.0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          child: AnimatedScale(
+            scale: _isExiting ? 0.96 : 1.0,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            child: SizedBox.expand(
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -319,6 +336,8 @@ class _SplashScreenState extends State<SplashScreen>
                 ),
               ),
             ],
+          ),
+            ),
           ),
         ),
       ),
