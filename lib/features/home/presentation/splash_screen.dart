@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../hymns/domain/hymn.dart';
 import 'feature_guide_screen.dart';
 import 'web_helper.dart' if (dart.library.html) 'web_helper_web.dart';
 
@@ -20,7 +21,6 @@ class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   bool _hasRedirected = false;
   late AnimationController _glowController;
-  Timer? _timer;
 
   @override
   void initState() {
@@ -28,7 +28,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     _glowController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 1050),
     )..repeat(reverse: true);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -45,14 +45,26 @@ class _SplashScreenState extends State<SplashScreen>
       }
     });
 
-    // Duración ágil de 1.4s (equilibrio perfecto entre elegancia visual y rapidez)
-    _timer = Timer(const Duration(milliseconds: 1400), _navigateToHome);
+    // Punto dulce UX (1.05s): identidad institucional 100% legible mientras
+    // finaliza la precarga paralela del catálogo sin bloquear el arranque.
+    unawaited(_waitAndNavigate());
+  }
+
+  Future<void> _waitAndNavigate() async {
+    await Future.wait([
+      Future<void>.delayed(const Duration(milliseconds: 1050)),
+      Hymn.ensureAssetsPreloaded().timeout(
+        const Duration(milliseconds: 1300),
+        onTimeout: () {},
+      ),
+    ]);
+    if (!mounted || _hasRedirected) return;
+    await _navigateToHome();
   }
 
   Future<void> _navigateToHome() async {
     if (_hasRedirected || !mounted) return;
     _hasRedirected = true;
-    _timer?.cancel();
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -79,7 +91,6 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   void dispose() {
-    _timer?.cancel();
     _glowController.dispose();
     super.dispose();
   }
@@ -196,11 +207,11 @@ class _SplashScreenState extends State<SplashScreen>
                       },
                     )
                         .animate()
-                        .fadeIn(duration: 400.ms, curve: Curves.easeOut)
+                        .fadeIn(duration: 280.ms, curve: Curves.easeOut)
                         .scaleXY(
-                            begin: 0.88,
+                            begin: 0.90,
                             end: 1.0,
-                            duration: 500.ms,
+                            duration: 340.ms,
                             curve: Curves.easeOutBack),
 
                     const SizedBox(height: 48),
@@ -216,11 +227,11 @@ class _SplashScreenState extends State<SplashScreen>
                       ),
                     )
                         .animate()
-                        .fadeIn(delay: 200.ms, duration: 400.ms)
+                        .fadeIn(delay: 110.ms, duration: 280.ms)
                         .slideY(
-                            begin: 0.15,
+                            begin: 0.14,
                             end: 0,
-                            duration: 400.ms,
+                            duration: 280.ms,
                             curve: Curves.easeOutCubic),
 
                     const SizedBox(height: 6),
@@ -236,11 +247,11 @@ class _SplashScreenState extends State<SplashScreen>
                       ),
                     )
                         .animate()
-                        .fadeIn(delay: 300.ms, duration: 400.ms)
+                        .fadeIn(delay: 170.ms, duration: 260.ms)
                         .slideY(
-                            begin: 0.2,
+                            begin: 0.16,
                             end: 0,
-                            duration: 400.ms,
+                            duration: 260.ms,
                             curve: Curves.easeOutCubic),
 
                     const SizedBox(height: 20),
@@ -269,11 +280,11 @@ class _SplashScreenState extends State<SplashScreen>
                       ],
                     )
                         .animate()
-                        .fadeIn(delay: 350.ms, duration: 400.ms)
+                        .fadeIn(delay: 220.ms, duration: 260.ms)
                         .slideY(
-                            begin: 0.2,
+                            begin: 0.16,
                             end: 0,
-                            duration: 400.ms,
+                            duration: 260.ms,
                             curve: Curves.easeOutCubic),
 
                     const Spacer(flex: 2),
@@ -290,7 +301,7 @@ class _SplashScreenState extends State<SplashScreen>
                               AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
                         ),
                       ),
-                    ).animate().fadeIn(delay: 300.ms, duration: 400.ms),
+                    ).animate().fadeIn(delay: 180.ms, duration: 260.ms),
 
                     const SizedBox(height: 14),
                     Text(
@@ -301,7 +312,7 @@ class _SplashScreenState extends State<SplashScreen>
                         fontWeight: FontWeight.w500,
                         letterSpacing: 0.5,
                       ),
-                    ).animate().fadeIn(delay: 400.ms, duration: 400.ms),
+                    ).animate().fadeIn(delay: 240.ms, duration: 260.ms),
 
                     const SizedBox(height: 48),
                   ],

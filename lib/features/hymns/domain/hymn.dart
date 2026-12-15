@@ -51,6 +51,7 @@ class Hymn {
         normalizedSearchableText = normalizeString('$id $title $lyrics');
 
   static final Map<String, List<Hymn>> _staticCache = {};
+  static Future<void>? _preloadFuture;
 
   static List<Hymn> getCachedBaseHymns(String collection) {
     return _staticCache[collection] ?? const [];
@@ -72,6 +73,17 @@ class Hymn {
       _preloadSingle('especiales', 'assets/json/special_hymns.json'),
       _preloadSingle('coros', 'assets/json/coros.json'),
     ]);
+  }
+
+  /// Inicia o reutiliza la precarga de assets locales en segundo plano sin
+  /// duplicar trabajo ni bloquear el primer cuadro de la interfaz.
+  static Future<void> ensureAssetsPreloaded() {
+    if (_staticCache.length >= 3) {
+      return Future.value();
+    }
+    return _preloadFuture ??= preloadAssets().catchError((_) {
+      _preloadFuture = null;
+    });
   }
 
   String get collectionName {
@@ -1561,6 +1573,7 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
   }
 
   static final Map<String, List<Hymn>> _staticCache = {};
+  static Future<void>? _preloadFuture;
 
   static List<Hymn> getCachedBaseHymns(String collection) {
     return _staticCache[collection] ?? const [];
@@ -1584,7 +1597,22 @@ class HymnsNotifier extends AsyncNotifier<List<Hymn>> {
     ]);
   }
 
+  /// Inicia o reutiliza la precarga de assets locales en segundo plano sin
+  /// duplicar trabajo ni bloquear el primer cuadro de la interfaz.
+  static Future<void> ensureAssetsPreloaded() {
+    if (_staticCache.length >= 3) {
+      return Future.value();
+    }
+    return _preloadFuture ??= preloadAssets().catchError((_) {
+      _preloadFuture = null;
+    });
+  }
+
   Future<List<Hymn>> _loadBaseHymns(String collection) async {
+    final sharedCached = Hymn.getCachedBaseHymns(collection);
+    if (sharedCached.isNotEmpty) {
+      return List<Hymn>.from(sharedCached);
+    }
     if (_staticCache.containsKey(collection) && _staticCache[collection]!.isNotEmpty) {
       return List<Hymn>.from(_staticCache[collection]!);
     }

@@ -23,11 +23,78 @@ import 'features/hymns/domain/hymn.dart';
 
 import 'package:flutter_web_plugins/url_strategy.dart';
 
+/// Inicializa servicios secundarios en paralelo tras levantar la interfaz
+/// para evitar pantallas oscuras bloqueadas antes del Splash.
+Future<void> _bootstrapBackgroundServices() async {
+  // 1. App Check (Play Integrity / App Attest / reCAPTCHA)
+  unawaited(() async {
+    try {
+      await FirebaseAppCheck.instance.activate(
+        providerAndroid: kDebugMode
+            ? const AndroidDebugProvider()
+            : const AndroidPlayIntegrityProvider(),
+        providerApple: kDebugMode
+            ? const AppleDebugProvider()
+            : const AppleAppAttestProvider(),
+        // reCAPTCHA v3 site key para la web
+        providerWeb: ReCaptchaV3Provider('6LeCoostAAAAADjlTZgUZk3KXlf0neU9S-FV3so5'),
+      );
+    } catch (e) {
+      debugPrint('Error inicializando Firebase App Check: $e');
+    }
+  }());
+
+  // 2. Mensajería FCM y telemetría de dispositivo
+  unawaited(() async {
+    try {
+      final messaging = FirebaseMessaging.instance;
+      await messaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      messaging.getToken().then((token) {
+        debugPrint('FCM Token: $token');
+        unawaited(AppTelemetryService.syncDeviceRegistration(fcmToken: token));
+      }).catchError((e) {
+        debugPrint('Error getting FCM token: $e');
+        unawaited(AppTelemetryService.syncDeviceRegistration());
+      });
+      messaging.onTokenRefresh.listen((token) {
+        unawaited(AppTelemetryService.syncDeviceRegistration(fcmToken: token));
+      });
+    } catch (e) {
+      debugPrint('Error initializing Firebase Messaging: $e');
+      unawaited(AppTelemetryService.syncDeviceRegistration());
+    }
+  }());
+
+  // 3. Analytics y sincronización base de dispositivo
+  unawaited(AppTelemetryService.initAnalyticsSilently());
+  unawaited(AppTelemetryService.syncDeviceRegistration());
+
+  // 4. Wakelock (evita apagado de pantalla durante el culto)
+  try {
+    WakelockPlus.enable();
+  } catch (e) {
+    debugPrint('Wakelock no soportado: $e');
+  }
+
+  // 5. Sesión de audio musical
+  unawaited(() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+    } catch (e) {
+      debugPrint('Error configurando AudioSession: $e');
+    }
+  }());
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
 
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -38,11 +105,9 @@ void main() async {
       systemNavigationBarContrastEnforced: false,
     ),
   );
-  
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
 
   try {
-    await Hymn.preloadAssets();
-
     ErrorWidget.builder = (FlutterErrorDetails details) {
       return Material(
         type: MaterialType.transparency,
@@ -71,6 +136,9 @@ void main() async {
       );
     };
 
+    // Disparamos la precarga de cantos en paralelo mientras Firebase inicializa
+    unawaited(Hymn.ensureAssetsPreloaded());
+
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
@@ -79,52 +147,12 @@ void main() async {
     FlutterError.onError = (errorDetails) {
       FirebaseCrashlytics.instance.recordFlutterFatalError(errorDetails);
     };
-    
+
     // Pass all uncaught asynchronous errors that aren't handled by the Flutter framework to Crashlytics
     PlatformDispatcher.instance.onError = (error, stack) {
       FirebaseCrashlytics.instance.recordError(error, stack, fatal: false);
       return true;
     };
-
-    try {
-      await FirebaseAppCheck.instance.activate(
-        providerAndroid: kDebugMode
-            ? const AndroidDebugProvider()
-            : const AndroidPlayIntegrityProvider(),
-        providerApple: kDebugMode
-            ? const AppleDebugProvider()
-            : const AppleAppAttestProvider(),
-        // reCAPTCHA v3 site key para la web
-        providerWeb: ReCaptchaV3Provider('6LeCoostAAAAADjlTZgUZk3KXlf0neU9S-FV3so5'),
-      );
-    } catch (e) {
-      debugPrint('Error inicializando Firebase App Check: $e');
-    }
-
-    try {
-      final messaging = FirebaseMessaging.instance;
-      await messaging.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-      messaging.getToken().then((token) {
-        debugPrint('FCM Token: $token');
-        unawaited(AppTelemetryService.syncDeviceRegistration(fcmToken: token));
-      }).catchError((e) {
-        debugPrint('Error getting FCM token: $e');
-        unawaited(AppTelemetryService.syncDeviceRegistration());
-      });
-      messaging.onTokenRefresh.listen((token) {
-        unawaited(AppTelemetryService.syncDeviceRegistration(fcmToken: token));
-      });
-    } catch (e) {
-      debugPrint('Error initializing Firebase Messaging: $e');
-      unawaited(AppTelemetryService.syncDeviceRegistration());
-    }
-
-    unawaited(AppTelemetryService.initAnalyticsSilently());
-    unawaited(AppTelemetryService.syncDeviceRegistration());
 
     if (kIsWeb) {
       // En Web y Smart TV, la persistencia IndexedDB causa bloqueos de I/O y latencia.
@@ -138,16 +166,9 @@ void main() async {
         cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
       );
     }
-    
-    try {
-      WakelockPlus.enable();
-    } catch (e) {
-      debugPrint('Wakelock no soportado: $e');
-    }
 
-    await AudioSession.instance.then((session) async {
-      await session.configure(const AudioSessionConfiguration.music());
-    });
+    // Lanzamos los servicios no bloqueantes en paralelo y pintamos el Splash al instante
+    unawaited(_bootstrapBackgroundServices());
 
     runApp(
       const ProviderScope(
