@@ -1194,56 +1194,50 @@ class AdminModeNotifier extends Notifier<bool> {
     });
   }
 
-  /// Inicio de sesión general o legado
+  /// Inicio de sesión general contra la cuenta maestra en Firebase Auth.
+  /// No almacena ni compara contraseñas en el código cliente.
   Future<bool> verifyAndActivate(String password) async {
-    final clean = password.trim();
-    if (clean == '1946' || clean == 'vito1946') {
-      return verifyAndActivateProfile(profileId: 'david', pinOrPassword: clean);
-    } else if (clean == '0502' || clean == 'mila0502') {
-      return verifyAndActivateProfile(profileId: 'mariapaz', pinOrPassword: clean);
-    } else if (clean == 'himnario2026') {
-      return verifyAndActivateProfile(profileId: 'admin', pinOrPassword: clean);
-    }
-    return false;
+    return verifyAndActivateProfile(
+      profileId: 'admin',
+      pinOrPassword: password,
+    );
   }
 
-  /// Inicio de sesión específico por perfil con PIN o Contraseña
+  /// Resuelve el correo oficial y nombre visible para cada perfil de auditoría.
+  /// Nunca contiene ni valida contraseñas locales; toda verificación ocurre en Firebase Auth.
+  static ({String email, String adminName})? resolveProfileIdentity(String profileId) {
+    switch (profileId) {
+      case 'david':
+        return (email: 'david@himnario.com', adminName: 'David');
+      case 'mariapaz':
+        return (email: 'mariapaz@himnario.com', adminName: 'María Paz');
+      case 'admin':
+      case 'master':
+        return (email: 'admin@himnario.com', adminName: 'Administrador General');
+      default:
+        return null;
+    }
+  }
+
+  /// Inicio de sesión verificado exclusivamente en servidor mediante Firebase Auth.
   Future<bool> verifyAndActivateProfile({
     required String profileId,
     required String pinOrPassword,
   }) async {
     final input = pinOrPassword.trim();
-    String email;
-    String authPassword;
-    String adminName;
+    if (input.isEmpty) return false;
 
-    if (profileId == 'david') {
-      if (input != '1946' && input != 'vito1946') return false;
-      email = 'david@himnario.com';
-      authPassword = 'vito1946';
-      adminName = 'David';
-    } else if (profileId == 'mariapaz') {
-      if (input != '0502' && input != 'mila0502') return false;
-      email = 'mariapaz@himnario.com';
-      authPassword = 'mila0502';
-      adminName = 'María Paz';
-    } else if (profileId == 'admin') {
-      if (input != 'himnario2026') return false;
-      email = 'admin@himnario.com';
-      authPassword = 'himnario2026';
-      adminName = 'Administrador General';
-    } else {
-      return false;
-    }
+    final profile = resolveProfileIdentity(profileId);
+    if (profile == null) return false;
 
     try {
       await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
-        password: authPassword,
+        email: profile.email,
+        password: input,
       );
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefsKey, true);
-      ref.read(currentAdminNameProvider.notifier).setName(adminName);
+      ref.read(currentAdminNameProvider.notifier).setName(profile.adminName);
       state = true;
       return true;
     } catch (e) {

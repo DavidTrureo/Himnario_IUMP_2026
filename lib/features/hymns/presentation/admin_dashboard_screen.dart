@@ -66,7 +66,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _appVersion = '1.0.90+128';
+        _appVersion = '1.0.91+129';
       });
     }
   }
@@ -283,7 +283,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Inicia sesión con la cuenta oficial admin@himnario.com para acceder al Centro de Control.',
+                            'Inicia sesión con una cuenta autorizada de administrador para acceder al Centro de Control.',
                             textAlign: TextAlign.center,
                             style: GoogleFonts.nunito(
                               fontSize: 14,
