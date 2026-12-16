@@ -918,9 +918,7 @@ class _AdminLoginDialogState extends ConsumerState<_AdminLoginDialog> {
     } else {
       setState(() {
         _isLoading = false;
-        _errorMessage = _selectedProfileId == 'master'
-            ? 'Contraseña maestra incorrecta.'
-            : 'PIN o contraseña incorrecta para $profileName.';
+        _errorMessage = 'Credenciales inválidas. Verifica tu contraseña.';
       });
     }
   }
@@ -1125,9 +1123,9 @@ class _AdminLoginDialogState extends ConsumerState<_AdminLoginDialog> {
           const SizedBox(height: 12),
           Text(
             isDavid
-                ? 'Ingresa tu PIN (1946) o tu contraseña de administrador:'
+                ? 'Ingresa tu contraseña de administrador:'
                 : (isMariaPaz
-                    ? 'Ingresa tu PIN (0502) o tu contraseña de auditora:'
+                    ? 'Ingresa tu contraseña de auditora:'
                     : 'Ingresa la contraseña maestra:'),
             style: GoogleFonts.nunito(
               fontSize: 14,
@@ -1139,11 +1137,13 @@ class _AdminLoginDialogState extends ConsumerState<_AdminLoginDialog> {
             controller: _inputController,
             obscureText: _obscureText,
             autofocus: true,
-            keyboardType: (_selectedProfileId != 'master') ? TextInputType.text : TextInputType.text,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.visiblePassword,
             textInputAction: TextInputAction.done,
             onFieldSubmitted: (_) => _submit(),
             decoration: InputDecoration(
-              labelText: (_selectedProfileId != 'master') ? 'PIN o Contraseña' : 'Contraseña',
+              labelText: 'Contraseña',
               labelStyle: GoogleFonts.nunito(),
               prefixIcon: Icon(Icons.lock_outline_rounded, color: profileColor),
               suffixIcon: IconButton(
