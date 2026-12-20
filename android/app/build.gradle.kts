@@ -70,3 +70,42 @@ flutter {
 dependencies {
     implementation("com.google.android.play:app-update:2.1.0")
 }
+
+// Copia automática de artefactos Release con el nombre del proyecto (HimnarioIUMP)
+// sin romper los nombres estándar que espera Flutter CLI (app-release.apk / .aab).
+afterEvaluate {
+    val verName = android.defaultConfig.versionName ?: "1.0.0"
+    val verCode = android.defaultConfig.versionCode ?: 1
+    val projectPrefix = "HimnarioIUMP"
+    val desktopReleasesDir = File(System.getProperty("user.home"), "Desktop/Releases_Apps")
+
+    tasks.findByName("assembleRelease")?.doLast {
+        val apkDir = rootProject.layout.buildDirectory.dir("app/outputs/apk/release").get().asFile
+        val sourceApk = File(apkDir, "app-release.apk")
+        if (sourceApk.exists()) {
+            val namedApk = File(apkDir, "$projectPrefix-Release.apk")
+            val versionedApk = File(apkDir, "$projectPrefix-v$verName+$verCode-Release.apk")
+            sourceApk.copyTo(namedApk, overwrite = true)
+            sourceApk.copyTo(versionedApk, overwrite = true)
+            if (desktopReleasesDir.exists()) {
+                sourceApk.copyTo(File(desktopReleasesDir, "$projectPrefix-Release.apk"), overwrite = true)
+            }
+            println(">>> APK nombrado generado: ${namedApk.name} y ${versionedApk.name}")
+        }
+    }
+
+    tasks.findByName("bundleRelease")?.doLast {
+        val aabDir = rootProject.layout.buildDirectory.dir("app/outputs/bundle/release").get().asFile
+        val sourceAab = File(aabDir, "app-release.aab")
+        if (sourceAab.exists()) {
+            val namedAab = File(aabDir, "$projectPrefix-Release.aab")
+            val versionedAab = File(aabDir, "$projectPrefix-v$verName+$verCode-Release.aab")
+            sourceAab.copyTo(namedAab, overwrite = true)
+            sourceAab.copyTo(versionedAab, overwrite = true)
+            if (desktopReleasesDir.exists()) {
+                sourceAab.copyTo(File(desktopReleasesDir, "$projectPrefix-Release.aab"), overwrite = true)
+            }
+            println(">>> AAB nombrado generado: ${namedAab.name} y ${versionedAab.name}")
+        }
+    }
+}
