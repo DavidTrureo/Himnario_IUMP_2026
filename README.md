@@ -6,7 +6,7 @@
 
 ### Plataforma Litúrgica y Musical Oficial — Iglesia Unida Metodista Pentecostal
 
-[![Versión](https://img.shields.io/badge/Versi%C3%B3n-1.0.87%2B125-0EA5E9?style=for-the-badge)](pubspec.yaml)
+[![Versión](https://img.shields.io/badge/Versi%C3%B3n-1.0.91%2B129-0EA5E9?style=for-the-badge)](pubspec.yaml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.13-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
 [![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%7C%20Functions%20%7C%20Storage%20%7C%20Hosting-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com)
@@ -167,11 +167,14 @@ Modular orientada a **features** con **Riverpod 3** (`AsyncNotifier`, `Notifier`
 |-----------|------------|-----|
 | **SDK & Lenguaje** | Flutter 3.x · Dart `^3.13.7` | Android, iOS/iPadOS y Web PWA |
 | **Estado & Rutas** | `flutter_riverpod ^3.3.2` · `go_router ^17.3.0` | Estado reactivo, streams compartidos y deep-links |
-| **Cloud & Backend** | `firebase_core`, `cloud_firestore`, `firebase_storage`, `firebase_auth`, `cloud_functions` (Node.js 22) | Catálogo, sincronización incremental, IA y respaldos diarios |
-| **Seguridad & Telemetría** | `firebase_app_check`, `firebase_crashlytics`, `firebase_analytics`, `firebase_messaging` | Blindaje, estabilidad y métricas |
+| **Cloud & Backend** | `firebase_core`, `cloud_firestore`, `firebase_storage`, `firebase_auth`, `cloud_functions` (Node.js 22 Gen 2), **Firebase Hosting**, **Cloud Scheduler** | Catálogo, sincronización incremental, hosting PWA, seguridad y respaldos diarios programados |
+| **Inteligencia Artificial** | **Google Gemini API** (`gemini-flash` / `flash-lite`), índice vectorial local (`hymn_embeddings.bin`) | Búsqueda bíblica/semántica, OCR de partituras, búsqueda online y corrector RAE |
+| **Seguridad & Telemetría** | `firebase_app_check`, `firebase_crashlytics`, `firebase_analytics`, `firebase_messaging`, `rate_limits` | Blindaje (Play Integrity, App Attest, reCAPTCHA v3), anti-flood, estabilidad y métricas |
+| **Almacenamiento & Red** | `shared_preferences`, `path_provider`, `http`, Web Cache API (`dart:js_interop`), `BroadcastChannel` | Caché local persistente IO/Web (Wasm), preferencias, sincronización de proyector y llamadas HTTP |
 | **Audio & Video** | `just_audio`, `audio_session`, `record`, `youtube_player_flutter`, `youtube_explode_dart` | Mini-reproductor global, grabación AAC y pistas YouTube |
-| **PDF, QR & Utilidades** | `pdf`, `printing`, `qr_flutter`, `mobile_scanner`, `share_plus`, `wakelock_plus`, `file_picker`, `image_picker`, `package_info_plus` | Partituras/repertorios Carta PDF, Modo Director QR y gestión multimedia |
-| **UI & Tipografía** | `google_fonts` (Outfit, Nunito, Playfair Display), `flutter_animate`, `font_awesome_flutter` | Interfaz moderna claro/oscuro legible en púlpito y pantallas |
+| **PDF, QR & Utilidades** | `pdf`, `printing`, `qr_flutter`, `mobile_scanner`, `share_plus`, `wakelock_plus`, `file_picker`, `image_picker`, `url_launcher`, `permission_handler`, `package_info_plus` | Partituras/repertorios Carta PDF, Modo Director QR, permisos y gestión multimedia |
+| **UI & Tipografía** | `google_fonts` (Outfit, Nunito, Playfair Display), `flutter_animate`, `font_awesome_flutter`, `cupertino_icons` | Interfaz moderna claro/oscuro legible en púlpito y pantallas |
+| **Pruebas & Calidad** | `flutter_test`, `flutter_lints`, `flutter_launcher_icons`, `eslint` | Pruebas unitarias/widgets, análisis estático Dart/JS e iconos nativos |
 
 ---
 
@@ -212,7 +215,7 @@ Proyecto_Himnario/
 ├── firestore.indexes.json          # Índices compuestos Firestore
 ├── storage.rules                   # Reglas de seguridad Firebase Storage
 ├── firebase.json                   # Configuración de Hosting, Functions y Firestore
-├── pubspec.yaml                    # Dependencias y versión (`1.0.87+125`)
+├── pubspec.yaml                    # Dependencias y versión (`1.0.91+129`)
 └── README.md                       # Documentación del repositorio
 ```
 
