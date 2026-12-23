@@ -24,21 +24,68 @@ service cloud.firestore {
         ];
     }
 
-    // ── Setlists (locales, solo compatibilidad migración) ──────────────────
+    // ── Setlists (locales, solo compatibilidad migración legacy) ──────────
+    // Bloquea cualquier creación o modificación nueva; solo permite lectura y
+    // limpieza de documentos antiguos durante la migración al almacenamiento local.
     match /setlists/{docId} {
-      allow read, write: if true;
+      allow read, delete: if true;
+      allow create, update: if false;
     }
 
     // ── Sesiones de Culto en Vivo ──────────────────────────────────────────
+    function isValidLiveSessionData(sessionId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'sessionId', 'title', 'date', 'hymnIds', 'currentIndex',
+          'directorDeviceId', 'participantCount', 'showChords', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'sessionId', 'title', 'date', 'hymnIds', 'currentIndex',
+          'directorDeviceId', 'participantCount', 'showChords', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.sessionId == sessionId
+        && sessionId is string && sessionId.size() >= 6 && sessionId.size() <= 100
+        && data.title is string && data.title.size() <= 150
+        && data.date is string && data.date.size() <= 40
+        && data.hymnIds is list && data.hymnIds.size() <= 100
+        && data.currentIndex is int && data.currentIndex >= 0 && data.currentIndex <= 100
+        && data.directorDeviceId is string && data.directorDeviceId.size() >= 4 && data.directorDeviceId.size() <= 120
+        && data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 5000
+        && data.showChords is bool
+        && data.status in ['active', 'ended']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLiveSessionUpdate(sessionId) {
+      let data = request.resource.data;
+      return isValidLiveSessionData(sessionId)
+        && data.sessionId == resource.data.sessionId
+        && data.directorDeviceId == resource.data.directorDeviceId
+        && data.createdAt == resource.data.createdAt;
+    }
+
+    function isValidLiveParticipant(deviceId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['deviceId', 'active'])
+        && data.keys().hasOnly(['deviceId', 'joinedAt', 'active'])
+        && data.deviceId == deviceId
+        && deviceId is string && deviceId.size() >= 4 && deviceId.size() <= 120
+        && data.active is bool;
+    }
+
     match /live_sessions/{sessionId} {
-      // Cualquiera puede leer (participantes que abren el QR)
+      // Cualquiera puede leer (participantes que abren el QR), pero con esquema estricto
+      // y sin permitir borrado por usuarios no administradores.
       allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
+      allow create: if isValidLiveSessionData(sessionId);
+      allow update: if isValidLiveSessionUpdate(sessionId);
+      allow delete: if isAdmin();
 
       match /participants/{deviceId} {
-        allow read, write: if true;
+        allow read: if true;
+        allow create, update: if isValidLiveParticipant(deviceId);
+        allow delete: if true;
       }
     }
 
@@ -59,11 +106,61 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
-    match /live_worship_rooms/{docId} {
-      allow read, write: if true;
+
+    // ── Salas de Alabanza en Vivo (live_worship_rooms) ─────────────────────
+    function isValidLiveWorshipRoom(docId) {
+      let data = request.resource.data;
+      return docId is string && docId.size() >= 3 && docId.size() <= 30
+        && data.keys().hasOnly([
+          'roomCode', 'activeHymnId', 'setlistTitle',
+          'activeSlideIndex', 'updatedBy', 'updatedAt'
+        ])
+        && (!('roomCode' in data) || (data.roomCode is string && data.roomCode.size() <= 30))
+        && (!('activeHymnId' in data) || (data.activeHymnId is string && data.activeHymnId.size() <= 80))
+        && (!('setlistTitle' in data) || (data.setlistTitle is string && data.setlistTitle.size() <= 150))
+        && (!('activeSlideIndex' in data) || (data.activeSlideIndex is int && data.activeSlideIndex >= -1 && data.activeSlideIndex <= 500))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 100));
     }
+
+    match /live_worship_rooms/{docId} {
+      allow read: if true;
+      allow create, update: if isValidLiveWorshipRoom(docId);
+      allow delete: if isAdmin();
+    }
+
+    // ── Salas de Proyección Smart TV (tv_rooms) ────────────────────────────
+    function isValidTvRoom(docId) {
+      let data = request.resource.data;
+      return docId is string && docId.size() >= 4 && docId.size() <= 20
+        && data.keys().hasOnly([
+          'hymnId', 'hymnTitle', 'currentBlock', 'isChorus',
+          'activeHighlight', 'isBlank', 'fontSize', 'theme',
+          'createdAt', 'clientTimestamp'
+        ])
+        && (!('hymnId' in data) || data.hymnId is int || (data.hymnId is string && data.hymnId.size() <= 40))
+        && (!('hymnTitle' in data) || (data.hymnTitle is string && data.hymnTitle.size() <= 250))
+        && (!('currentBlock' in data) || (data.currentBlock is string && data.currentBlock.size() <= 4000))
+        && (!('isChorus' in data) || data.isChorus is bool)
+        && (!('activeHighlight' in data) || data.activeHighlight == null || (data.activeHighlight is string && data.activeHighlight.size() <= 100))
+        && (!('isBlank' in data) || data.isBlank is bool)
+        && (!('fontSize' in data) || (data.fontSize is number && data.fontSize >= 10 && data.fontSize <= 200))
+        && (!('theme' in data) || (data.theme is string && data.theme.size() <= 40))
+        && (!('createdAt' in data) || data.createdAt is int)
+        && (!('clientTimestamp' in data) || data.clientTimestamp is int);
+    }
+
     match /tv_rooms/{docId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidTvRoom(docId);
+      allow delete: if isAdmin();
+    }
+
+    // ── Colecciones internas exclusivas del servidor (Cloud Functions) ─────
+    match /ai_bible_cache_v2/{docId} {
+      allow read, write: if false;
+    }
+    match /rate_limits/{docId} {
+      allow read, write: if false;
     }
     
     // ── Registro de dispositivos / instalaciones (solo lectura Admin) ───────
