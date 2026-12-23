@@ -152,10 +152,12 @@ Modular orientada a **features** con **Riverpod 3** (`AsyncNotifier`, `Notifier`
 | `/guide`, `/tools/church` | Guía Rápida de Funciones e información institucional IUMP. |
 | `/admin-dashboard`, `/admin-suggestions`, `/admin-devices`, `/admin-audit-trash` | Consolas exclusivas de Administración, Sugerencias, Dispositivos y Bitácora/Papelera/Nube. |
 
-### Seguridad
-- **`firestore.rules`:** roles estrictos `isAdmin()` e `isSuperAdmin()`, validación de esquema en `cantos_sugeridos`, `device_installs`, `user_sync/{uid}`, inmutabilidad total de `audit_logs` y protección de `deleted_hymns`.
+### Seguridad y Blindaje Anti-Abuso
+- **`firestore.rules`:** roles estrictos `isAdmin()` e `isSuperAdmin()`, validación de esquema y límites de tamaño en `cantos_sugeridos`, `device_installs`, `user_sync/{uid}`, `live_sessions`, `live_worship_rooms` y `tv_rooms` (con borrado restringido a administradores), bloqueo de nuevas escrituras en `setlists` legacy, cierre total para clientes de `ai_bible_cache_v2` y `rate_limits`, inmutabilidad total de `audit_logs` y protección de `deleted_hymns`.
 - **`storage.rules`:** bóveda `backups/**` bloqueada para clientes (`if false`), lectura pública para audios, partituras y `catalog_snapshots/**`, escritura restringida a administradores autenticados.
-- **Firebase App Check + Crashlytics + Analytics:** protección contra abuso de APIs y monitoreo en producción.
+- **Protección Anti-Flood / Anti-Scripts en Cloud Functions (`functions/index.js`):** limitador de tasa en dos capas (ventana instantánea en memoria por instancia + ventana distribuida en Firestore `rate_limits`) para frenar ráfagas y bots en los endpoints públicos de IA (`searchHymnsWithAi`, `scanHymnWithAi`, `searchOnlineHymnWithAi`, `correctGrammarWithAi`), además de validación estricta de entradas y `maxInstances`.
+- **Cabeceras HTTP de Seguridad en Hosting (`firebase.json`):** `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy` y `Strict-Transport-Security`.
+- **Firebase App Check + Crashlytics + Analytics:** protección contra abuso de APIs (Play Integrity, App Attest y reCAPTCHA v3) y monitoreo en producción.
 
 ---
 
