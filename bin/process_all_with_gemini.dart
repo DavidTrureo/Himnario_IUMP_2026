@@ -97,7 +97,7 @@ JSON esperado:
     'generationConfig': {'responseMimeType': 'application/json'}
   });
 
-  final url = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$apiKey');
+  final url = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=$apiKey');
   
   final res = await http.post(
     url,
