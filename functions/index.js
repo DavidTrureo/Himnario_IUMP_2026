@@ -113,6 +113,94 @@ function assertStringWithinLimit(value, maxLength, fieldName) {
   }
 }
 
+const MEMORY_RATE_BUCKETS = new Map();
+const RATE_WINDOW_MS = 60 * 1000;
+
+function resolveRateClientKey(request) {
+  const email = request.auth && request.auth.token
+    ? String(request.auth.token.email || "").toLowerCase()
+    : "";
+  if (email && ADMIN_EMAILS.has(email)) {
+    return { key: `admin:${email}`, isAdmin: true, isVerified: true };
+  }
+  const hasAppCheck = Boolean(request.app && request.app.appId);
+  const uid = request.auth && request.auth.uid ? String(request.auth.uid) : "";
+  const rawReq = request.rawRequest || {};
+  const xff = rawReq.headers ? String(rawReq.headers["x-forwarded-for"] || "") : "";
+  const clientIp = (xff.split(",")[0] || rawReq.ip || "unknown").trim();
+  const rawIdentity = uid ? `uid:${uid}` : `ip:${clientIp}`;
+  const digest = crypto.createHash("sha256").update(rawIdentity).digest("hex").substring(0, 24);
+  return {
+    key: digest,
+    isAdmin: false,
+    isVerified: hasAppCheck || Boolean(uid),
+  };
+}
+
+/**
+ * Protección anti-flood de dos capas (memoria por instancia + ventana distribuida en Firestore)
+ * para frenar scripts automatizados y abuso de cuota IA sin afectar a usuarios legítimos.
+ */
+async function enforceRateLimit(request, actionName, options = {}) {
+  const {
+    maxPerMinute = 15,
+    unverifiedMaxPerMinute = 5,
+    distributed = true,
+  } = options;
+
+  const client = resolveRateClientKey(request);
+  const limit = client.isAdmin ? 60 : (client.isVerified ? maxPerMinute : unverifiedMaxPerMinute);
+  const windowId = Math.floor(Date.now() / RATE_WINDOW_MS);
+  const bucketId = `${actionName}:${client.key}:${windowId}`;
+
+  // Capa 1: Control instantáneo en memoria (bloquea ráfagas en 0 ms)
+  if (MEMORY_RATE_BUCKETS.size > 5000) {
+    const oldestWindow = windowId - 2;
+    for (const [k, v] of MEMORY_RATE_BUCKETS.entries()) {
+      if (v.windowId < oldestWindow) MEMORY_RATE_BUCKETS.delete(k);
+    }
+  }
+  const memEntry = MEMORY_RATE_BUCKETS.get(bucketId) || { count: 0, windowId };
+  memEntry.count += 1;
+  MEMORY_RATE_BUCKETS.set(bucketId, memEntry);
+
+  if (memEntry.count > limit) {
+    throw new HttpsError(
+      "resource-exhausted",
+      "Demasiadas solicitudes en poco tiempo. Espera unos segundos antes de volver a intentar."
+    );
+  }
+
+  if (!distributed) return;
+
+  // Capa 2: Ventana distribuida en Firestore (frena scripts que golpean múltiples instancias)
+  try {
+    const db = getFirestore();
+    const ref = db.collection("rate_limits").doc(bucketId);
+    const overLimit = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const current = snap.exists ? Number(snap.data().count || 0) : 0;
+      if (current >= limit) return true;
+      tx.set(ref, {
+        count: current + 1,
+        action: actionName,
+        windowId,
+        expiresAt: new Date((windowId + 5) * RATE_WINDOW_MS),
+      }, { merge: true });
+      return false;
+    });
+    if (overLimit) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "Límite temporal de solicitudes alcanzado. Intenta nuevamente en un minuto."
+      );
+    }
+  } catch (err) {
+    if (err instanceof HttpsError) throw err;
+    console.warn(`[RateLimit] Advertencia en Firestore para ${actionName}:`, err.message);
+  }
+}
+
 function isRetiredSharedKey(key) {
   if (!key) return false;
   const hash = crypto.createHash("sha256").update(key.trim()).digest("hex");
@@ -405,10 +493,19 @@ exports.searchHymnsWithAi = onCall({
   memory: "512MiB",
   maxInstances: 15,
 }, async (request) => {
+  await enforceRateLimit(request, "search_burst", {
+    maxPerMinute: 30,
+    unverifiedMaxPerMinute: 12,
+    distributed: false,
+  });
+
   const data = request.data || {};
   const query = readValidatedText(data.query, MAX_QUERY_LENGTH, "query");
-  const searchMode = data.searchMode || "biblical"; // 'biblical' o 'conceptual'
+  const rawMode = String(data.searchMode || "biblical").trim();
+  const searchMode = rawMode === "conceptual" ? "conceptual" : "biblical";
   const schemaVersion = Number(data.schemaVersion || 1);
+  assertStringWithinLimit(data.apiKey, 200, "apiKey");
+  assertStringWithinLimit(data.catalogSignature, 100, "catalogSignature");
   const userApiKey = (data.apiKey || "").trim();
 
   if (!query) {
@@ -464,6 +561,13 @@ exports.searchHymnsWithAi = onCall({
     if (keysToTry.length === 0) {
       throw new HttpsError("failed-precondition", "NO_API_KEY_CONFIGURED");
     }
+
+    // Solo en cache-miss aplicamos cuota distribuida para proteger Gemini
+    await enforceRateLimit(request, "search_ai", {
+      maxPerMinute: 15,
+      unverifiedMaxPerMinute: 6,
+      distributed: true,
+    });
 
     // 1. Mezclar candidatos vectoriales del servidor (si hay embeddings) + candidatos léxicos del cliente (incluye cantos nuevos Firestore/locales)
     const lexicalCandidates = data.lexicalCandidates || {};
@@ -789,9 +893,16 @@ exports.scanHymnWithAi = onCall({
   memory: "512MiB",
   maxInstances: 10,
 }, async (request) => {
+  await enforceRateLimit(request, "scan_ai", {
+    maxPerMinute: 8,
+    unverifiedMaxPerMinute: 3,
+    distributed: true,
+  });
+
   const data = request.data || {};
   const base64Image = data.base64Image;
   assertStringWithinLimit(base64Image, MAX_BASE64_IMAGE_LENGTH, "base64Image");
+  assertStringWithinLimit(data.apiKey, 200, "apiKey");
   const mimeType = typeof data.mimeType === "string" &&
       data.mimeType.trim().length > 0 &&
       data.mimeType.trim().length <= MAX_MIME_TYPE_LENGTH
@@ -849,8 +960,15 @@ exports.searchOnlineHymnWithAi = onCall({
   memory: "256MiB",
   maxInstances: 10,
 }, async (request) => {
+  await enforceRateLimit(request, "search_online_ai", {
+    maxPerMinute: 10,
+    unverifiedMaxPerMinute: 4,
+    distributed: true,
+  });
+
   const data = request.data || {};
   const query = readValidatedText(data.query, MAX_QUERY_LENGTH, "query");
+  assertStringWithinLimit(data.apiKey, 200, "apiKey");
   const userApiKey = (data.apiKey || "").trim();
 
   if (!query) {
@@ -894,9 +1012,16 @@ exports.correctGrammarWithAi = onCall({
   memory: "256MiB",
   maxInstances: 10,
 }, async (request) => {
+  await enforceRateLimit(request, "grammar_ai", {
+    maxPerMinute: 15,
+    unverifiedMaxPerMinute: 4,
+    distributed: true,
+  });
+
   const data = request.data || {};
   const title = readValidatedText(data.title, MAX_TITLE_LENGTH, "title");
   const lyrics = readValidatedText(data.lyrics, MAX_LYRICS_LENGTH, "lyrics");
+  assertStringWithinLimit(data.apiKey, 200, "apiKey");
   const userApiKey = (data.apiKey || "").trim();
 
   if (!lyrics) {
