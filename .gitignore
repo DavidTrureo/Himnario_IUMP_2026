@@ -96,3 +96,14 @@ functions/.env.*
 .env
 .env.*
 scripts/.embed_cache.jsonl
+
+# Cuentas de servicio, llaves de firma y certificados (NUNCA subir al repositorio)
+*firebase-adminsdk*.json
+*service-account*.json
+serviceAccountKey.json
+*.pem
+*.p12
+*.keystore
+*.jks
+key.properties
+android/key.properties
