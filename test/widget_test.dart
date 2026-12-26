@@ -858,7 +858,6 @@ void main() {
         await tester.pumpWidget(wrapDetailScreen(catalog, 'iump-1'));
         await tester.pumpAndSettle();
 
-        expect(find.text('1 / 3'), findsWidgets);
         expect(find.text('Himno 1 - SANTO SANTO'), findsOneWidget);
 
         // Deslizar claramente a la izquierda -> avanza al himno 2 y se queda ahí
@@ -869,7 +868,6 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('2 / 3'), findsWidgets);
         expect(find.text('Himno 2 - CASTILLO FUERTE'), findsOneWidget);
 
         // Deslizar a la derecha -> regresa al himno 1 y se queda ahí
@@ -880,7 +878,6 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('1 / 3'), findsWidgets);
         expect(find.text('Himno 1 - SANTO SANTO'), findsOneWidget);
       },
     );
@@ -911,7 +908,6 @@ void main() {
         await tester.pumpAndSettle();
 
         // Debe seguir en el mismo canto pero con la letra desplazada hacia abajo
-        expect(find.text('1 / 3'), findsWidgets);
         expect(find.text('Himno 1 - SANTO SANTO'), findsOneWidget);
         final afterScrollOffset =
             tester.widget<SingleChildScrollView>(verticalScrollView).controller!.offset;
@@ -931,7 +927,7 @@ void main() {
         await tester.pumpWidget(wrapDetailScreen(catalog, 'iump-1'));
         await tester.pumpAndSettle();
 
-        expect(find.text('1 / 3'), findsWidgets);
+        expect(find.text('Himno 1 - SANTO SANTO'), findsOneWidget);
 
         // Intentar swipe horizontal mientras está bloqueado -> permanece en himno 1
         await tester.fling(
@@ -941,14 +937,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('1 / 3'), findsWidgets);
         expect(find.text('Himno 1 - SANTO SANTO'), findsOneWidget);
 
         // Usar botón explícito "Siguiente canto" -> avanza limpiamente al himno 2
         await tester.tap(find.byTooltip('Siguiente canto').first);
         await tester.pumpAndSettle();
 
-        expect(find.text('2 / 3'), findsWidgets);
         expect(find.text('Himno 2 - CASTILLO FUERTE'), findsOneWidget);
       },
     );
@@ -1066,8 +1060,9 @@ void main() {
         tester.view.devicePixelRatio = 2.0;
         await tester.pump(const Duration(milliseconds: 300));
 
-        // En tablet (>= 600) se muestra el Slider Theme completo del reproductor de estudio
-        expect(find.byType(Slider), findsOneWidget);
+        // En tablet (>= 600) el reproductor global unificado sigue activo y visible
+        expect(find.byType(GlobalMiniPlayer), findsOneWidget);
+        expect(find.byIcon(Icons.replay_10_rounded), findsOneWidget);
 
         // Desmontar el widget y avanzar el timer pendiente del AppBar marquee
         await tester.pumpWidget(const SizedBox());

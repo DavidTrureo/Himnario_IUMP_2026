@@ -252,8 +252,9 @@ class _HymnLyricsScrollCueState extends State<HymnLyricsScrollCue>
     }
 
     final viewportHeight = viewportObj.size.height;
+    final minBottomY = viewportHeight < 80.0 ? viewportHeight : 80.0;
     final visibleBottomY = (viewportHeight - widget.bottomObstructionHeight)
-        .clamp(80.0, viewportHeight);
+        .clamp(minBottomY, viewportHeight);
     final endMarkerBottomInViewport = endMarkerObj
         .localToGlobal(
           Offset(0, endMarkerObj.size.height),
