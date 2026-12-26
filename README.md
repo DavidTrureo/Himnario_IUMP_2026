@@ -107,6 +107,8 @@ Todas las operaciones de IA y respaldos corren en **Firebase Cloud Functions Gen
 | `listCatalogBackups` | `onCall` | Lista respaldos almacenados en la bóveda privada (solo Admin). |
 | `inspectCloudBackupMissingHymns` | `onCall` | Compara un respaldo privado contra producción para detectar cantos eliminados (solo Super-Admin). |
 | `restoreHymnsFromCloudBackup` | `onCall` | Restaura uno o todos los cantos faltantes con trazabilidad en `audit_logs` y propagación inmediata en `catalog_sync` (solo Super-Admin). |
+| `scheduledDatabaseCleanup` | `onSchedule` | Autolimpieza semanal (**domingos 04:00 AM `America/Santiago`**): elimina registros efímeros vencidos (`rate_limits`, `tv_rooms` > 48h, `live_sessions` / `live_worship_rooms` antiguas) y archivos en prefijos temporales, sin tocar cantos, partituras (`sheet_music/`), audios (`audios/`) ni respaldos. |
+| `runManualDatabaseCleanup` | `onCall` | Ejecuta la autolimpieza segura bajo demanda (solo Admin). |
 
 ---
 

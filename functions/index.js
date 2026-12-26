@@ -1690,3 +1690,173 @@ exports.restoreHymnsFromCloudBackup = onCall(
     return { success: true, restoredCount, fileName };
   }
 );
+
+// =============================================================================
+// AUTOLIMPIEZA PROGRAMADA DE DATOS TEMPORALES Y BASURA (0% RIESGO PARA CANTOS)
+// =============================================================================
+const TEMP_STORAGE_PREFIXES = ["temp/", "tmp/", "uploads_temp/"];
+
+async function deleteDocRefsInBatches(db, docRefs) {
+  let deleted = 0;
+  for (let i = 0; i < docRefs.length; i += 400) {
+    const batch = db.batch();
+    const slice = docRefs.slice(i, i + 400);
+    for (const ref of slice) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+    deleted += slice.length;
+  }
+  return deleted;
+}
+
+/**
+ * Elimina únicamente registros efímeros vencidos en Firestore y archivos en prefijos
+ * temporales de Storage. NUNCA toca cantos, partituras (`sheet_music/`),
+ * audios oficiales (`audios/`), respaldos (`backups/`) ni bitácora (`audit_logs`).
+ */
+async function performDatabaseCleanup({ trigger = "scheduled", triggeredBy = "sistema" } = {}) {
+  const db = getFirestore();
+  const bucket = getStorage().bucket(BACKUP_BUCKET_NAME);
+  const nowMs = Date.now();
+
+  const stats = {
+    rateLimitsDeleted: 0,
+    tvRoomsDeleted: 0,
+    liveSessionsDeleted: 0,
+    liveWorshipRoomsDeleted: 0,
+    tempStorageFilesDeleted: 0,
+    trigger,
+    triggeredBy,
+    executedAt: new Date(nowMs).toISOString(),
+  };
+
+  // 1. Ventanas expiradas de rate_limits
+  const expiredRateSnap = await db
+    .collection("rate_limits")
+    .where("expiresAt", "<=", new Date(nowMs))
+    .limit(400)
+    .get();
+  if (!expiredRateSnap.empty) {
+    stats.rateLimitsDeleted = await deleteDocRefsInBatches(
+      db,
+      expiredRateSnap.docs.map((d) => d.ref)
+    );
+  }
+
+  // 2. Salas efímeras de Smart TV (tv_rooms) con más de 48 horas
+  const tvCutoffMs = nowMs - 48 * 60 * 60 * 1000;
+  const tvSnap = await db.collection("tv_rooms").get();
+  const tvToDelete = [];
+  for (const doc of tvSnap.docs) {
+    const d = doc.data() || {};
+    const ts = Number(d.clientTimestamp || d.createdAt || 0);
+    if (ts > 0 && ts < tvCutoffMs) {
+      tvToDelete.push(doc.ref);
+    }
+  }
+  if (tvToDelete.length > 0) {
+    stats.tvRoomsDeleted = await deleteDocRefsInBatches(db, tvToDelete);
+  }
+
+  // 3. Sesiones antiguas de Modo Director QR (live_sessions > 14 días, o finalizadas > 7 días)
+  const sessionCutoffDate = new Date(nowMs - 14 * 24 * 60 * 60 * 1000);
+  const endedCutoffDate = new Date(nowMs - 7 * 24 * 60 * 60 * 1000);
+  const sessionsSnap = await db.collection("live_sessions").get();
+  for (const doc of sessionsSnap.docs) {
+    const d = doc.data() || {};
+    const createdAt = d.createdAt && typeof d.createdAt.toDate === "function"
+      ? d.createdAt.toDate()
+      : null;
+    const isEnded = d.status === "ended";
+    const shouldDelete =
+      (createdAt && createdAt < sessionCutoffDate) ||
+      (isEnded && createdAt && createdAt < endedCutoffDate);
+
+    if (shouldDelete) {
+      const partSnap = await doc.ref.collection("participants").get();
+      if (!partSnap.empty) {
+        await deleteDocRefsInBatches(
+          db,
+          partSnap.docs.map((p) => p.ref)
+        );
+      }
+      await doc.ref.delete();
+      stats.liveSessionsDeleted += 1;
+    }
+  }
+
+  // 4. Salas antiguas de live_worship_rooms (> 14 días)
+  const worshipSnap = await db.collection("live_worship_rooms").get();
+  const worshipToDelete = [];
+  for (const doc of worshipSnap.docs) {
+    const d = doc.data() || {};
+    const updatedAt = d.updatedAt && typeof d.updatedAt.toDate === "function"
+      ? d.updatedAt.toDate()
+      : null;
+    if (updatedAt && updatedAt < sessionCutoffDate) {
+      worshipToDelete.push(doc.ref);
+    }
+  }
+  if (worshipToDelete.length > 0) {
+    stats.liveWorshipRoomsDeleted = await deleteDocRefsInBatches(db, worshipToDelete);
+  }
+
+  // 5. Archivos temporales en Storage (SOLO prefijos temporales explícitos > 7 días)
+  // NUNCA toca `sheet_music/`, `audios/`, `backups/` ni `catalog_snapshots/`.
+  const tempCutoffMs = nowMs - 7 * 24 * 60 * 60 * 1000;
+  for (const prefix of TEMP_STORAGE_PREFIXES) {
+    const [files] = await bucket.getFiles({ prefix });
+    for (const file of files) {
+      const timeCreated = file.metadata && file.metadata.timeCreated
+        ? Date.parse(file.metadata.timeCreated)
+        : 0;
+      if (timeCreated > 0 && timeCreated < tempCutoffMs) {
+        await file.delete().catch(() => {});
+        stats.tempStorageFilesDeleted += 1;
+      }
+    }
+  }
+
+  console.log(">>> [Autolimpieza OK]", JSON.stringify(stats));
+  return stats;
+}
+
+/**
+ * Autolimpieza automática semanal: todos los domingos a las 04:00 AM (America/Santiago).
+ */
+exports.scheduledDatabaseCleanup = onSchedule(
+  {
+    schedule: "0 4 * * 0",
+    timeZone: "America/Santiago",
+    timeoutSeconds: 180,
+    memory: "256MiB",
+    maxInstances: 1,
+  },
+  async () => {
+    await performDatabaseCleanup({
+      trigger: "scheduled",
+      triggeredBy: "cloud_scheduler",
+    });
+  }
+);
+
+/**
+ * Ejecuta una autolimpieza segura bajo demanda (solo Administradores).
+ */
+exports.runManualDatabaseCleanup = onCall(
+  {
+    timeoutSeconds: 120,
+    memory: "256MiB",
+    maxInstances: 2,
+  },
+  async (request) => {
+    assertAdminRequest(request);
+    const actorEmail = String(request.auth.token.email || "admin@himnario.com");
+    const stats = await performDatabaseCleanup({
+      trigger: "manual",
+      triggeredBy: actorEmail,
+    });
+    return { success: true, ...stats };
+  }
+);
