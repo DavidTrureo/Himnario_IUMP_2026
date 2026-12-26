@@ -209,8 +209,9 @@ Proyecto_Himnario/
 │   │   └── setlists/               # Listas de Culto, PDF y respaldo
 │   ├── firebase_options.dart       # Configuración Firebase por plataforma
 │   └── main.dart                   # Inicialización Firebase, App Check, Crashlytics y AudioSession
+├── bin/                            # Scripts CLI Dart de mantenimiento y procesamiento IA
 ├── scripts/                        # Utilidades Python/Dart de mantenimiento y embeddings del catálogo
-├── test/                           # Suite de pruebas unitarias y de widgets (13 archivos)
+├── test/                           # Suite de pruebas unitarias y de widgets (16 archivos)
 ├── firestore.rules                 # Reglas de seguridad Firestore
 ├── firestore.indexes.json          # Índices compuestos Firestore
 ├── storage.rules                   # Reglas de seguridad Firebase Storage
@@ -264,11 +265,12 @@ firebase deploy --only functions,firestore:rules,storage:rules
 El proyecto incluye pruebas unitarias y de widgets en `test/` cubriendo los motores críticos:
 - [`catalog_sync_service_test.dart`](test/catalog_sync_service_test.dart) — Motor de sincronización incremental, colapso de deltas y snapshots Storage.
 - [`hymn_lyrics_scroll_cue_test.dart`](test/hymn_lyrics_scroll_cue_test.dart) — Detección geométrica de "falso fondo", píldora `"Continúa abajo"` y sello `"FIN DEL CANTO"`.
-- [`hymn_audit_service_test.dart`](test/hymn_audit_service_test.dart) y [`admin_profiles_audit_test.dart`](test/admin_profiles_audit_test.dart) — Auditoría inmutable, perfiles admin y validación de payloads contra `firestore.rules`.
+- [`hymn_audit_service_test.dart`](test/hymn_audit_service_test.dart), [`admin_profiles_audit_test.dart`](test/admin_profiles_audit_test.dart) y [`admin_auth_security_test.dart`](test/admin_auth_security_test.dart) — Auditoría inmutable, perfiles admin, autenticación server-side y validación contra `firestore.rules`.
+- [`admin_catalog_navigation_ux_test.dart`](test/admin_catalog_navigation_ux_test.dart) — Flujos de navegación y UX en el panel de administración.
 - [`global_banner_service_test.dart`](test/global_banner_service_test.dart) — Filtro semántico de versiones, caducidad y supresión de Play Store en Web/iOS.
 - [`chord_diagram_slash_test.dart`](test/chord_diagram_slash_test.dart), [`chord_block_parser_test.dart`](test/chord_block_parser_test.dart) y [`normalize_chords_test.dart`](test/normalize_chords_test.dart) — Motor armónico, acordes compuestos e inversiones.
 - [`global_audio_duration_test.dart`](test/global_audio_duration_test.dart) — Corrección de duración VBR MP3 en iOS/iPadOS.
-- [`telemetry_and_guide_test.dart`](test/telemetry_and_guide_test.dart), [`home_search_bar_test.dart`](test/home_search_bar_test.dart), [`test_pdf.dart`](test/test_pdf.dart) y [`widget_test.dart`](test/widget_test.dart).
+- [`telemetry_and_guide_test.dart`](test/telemetry_and_guide_test.dart), [`device_analytics_and_id_test.dart`](test/device_analytics_and_id_test.dart), [`home_search_bar_test.dart`](test/home_search_bar_test.dart), [`test_pdf.dart`](test/test_pdf.dart) y [`widget_test.dart`](test/widget_test.dart).
 
 ```bash
 flutter test
